@@ -39,14 +39,27 @@ export class RealtimeDO extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
+    const mobileId = request.headers.get('x-realtime-mobile-id');
+    if (mobileId) server.serializeAttachment({ mobileId, expiry: Number(request.headers.get('x-realtime-mobile-exp')) });
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async closeMobileSession(id) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.deserializeAttachment()?.mobileId === id) { try { ws.close(1008, 'Session ended'); } catch {} }
+    }
   }
 
   async broadcast(event, payload) {
     const message = JSON.stringify({ event, payload });
     let delivered = 0;
     for (const ws of this.ctx.getWebSockets()) {
-      try { ws.send(message); delivered += 1; } catch { try { ws.close(); } catch { /* already closed */ } }
+      try {
+        const mobile = ws.deserializeAttachment();
+        if (mobile && mobile.expiry * 1000 <= Date.now()) { ws.close(1008, 'Session expired'); continue; }
+        const outgoing = mobile && event === 'newOrder' ? JSON.stringify({ event, payload: { total: payload.total } }) : message;
+        ws.send(outgoing); delivered += 1;
+      } catch { try { ws.close(); } catch { /* already closed */ } }
     }
     return { delivered };
   }

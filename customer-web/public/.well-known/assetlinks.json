@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "il.haruzim.manager",
+      "sha256_cert_fingerprints": [
+        "18:B0:02:E2:AA:98:40:3D:20:04:A5:90:28:9F:30:E7:F9:BE:10:B9:87:7D:41:A2:5A:0F:00:7E:60:16:E8:D1"
+      ]
+    }
+  }
+]

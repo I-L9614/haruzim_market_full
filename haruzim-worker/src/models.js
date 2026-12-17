@@ -124,6 +124,20 @@ const loginThrottleSchema = new mongoose.Schema({
   lockedUntil: { type: Date, default: null }
 }, { timestamps: { createdAt: false, updatedAt: true }, autoIndex: false });
 
+// Explicitly apply the TTL index at deployment; the Worker never builds indexes on live requests.
+const adminMobileSessionSchema = new mongoose.Schema({
+  _id: String, // hash of a random refresh credential; never returned to a client
+  admin: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
+  accessId: { type: String, default: () => crypto.randomUUID() },
+  expiresAt: { type: Date, required: true },
+  push: { type: new mongoose.Schema({
+    endpoint: String,
+    keys: { p256dh: String, auth: String }
+  }, { _id: false }), default: undefined }
+}, { timestamps: true, autoIndex: false });
+adminMobileSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+adminMobileSessionSchema.index({ accessId: 1 });
+
 export function registerModelsOn(connection) {
   return {
     CreditAccount: connection.model('CreditAccount', creditAccountSchema),
@@ -134,6 +148,7 @@ export function registerModelsOn(connection) {
     ProductImage: connection.model('ProductImage', productImageSchema),
     Order: connection.model('Order', orderSchema),
     Admin: connection.model('Admin', adminSchema),
+    AdminMobileSession: connection.model('AdminMobileSession', adminMobileSessionSchema),
     StorefrontConfig: connection.model('StorefrontConfig', storefrontConfigSchema),
     LoginThrottle: connection.model('LoginThrottle', loginThrottleSchema)
   };

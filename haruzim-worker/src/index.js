@@ -7,6 +7,9 @@ import { createRateLimit } from './ratelimit.js';
 import { AuthDO, RealtimeDO, RateLimitDO, registerApp } from './durable.js';
 import { activeLock, recordFailure, clearFailures, lockedResponse } from './loginLock.js';
 
+import { ACCESS_SECONDS, SESSION_SECONDS, activeMobileSession, mobileAccessToken, sessionId, startMobileSession } from './adminMobileSession.js';
+import { notifyMobileOrder, pushConfig, sendMobilePush, validatePush } from './adminMobilePush.js';
+
 export { AuthDO, RealtimeDO, RateLimitDO };
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -174,12 +177,16 @@ async function requireAuth(c, next) {
   let decoded;
   try { decoded = await verifyToken(token, c.env); }
   catch { return c.json({ error: 'INVALID_TOKEN', message: 'הטוקן אינו תקף.' }, 401); }
-  const { Admin } = c.get('db').models;
-  const admin = await Admin.findById(decoded.id).select('name email role active').lean();
+  const models = c.get('db').models;
+  if (decoded.role === 'customer' || (decoded.scope === 'manager-mobile' && !(await activeMobileSession(models, decoded.sid, decoded.id)))) {
+    return c.json({ error: 'INVALID_TOKEN', message: 'החיבור פג. התחברו מחדש.' }, 401);
+  }
+  const admin = await models.Admin.findById(decoded.id).select('name email role active').lean();
   if (!admin || !admin.active) {
     return c.json({ error: 'ACCOUNT_DISABLED', message: 'החשבון אינו פעיל. יש לפנות למנהל המערכת.' }, 401);
   }
   c.set('user', { id: String(admin._id), name: admin.name, email: admin.email, role: admin.role });
+  if (decoded.scope === 'manager-mobile') c.set('mobileAccessId', decoded.sid);
   return next();
 }
 
@@ -319,8 +326,9 @@ app.patch('/api/admin/credit-accounts/:id/access', requireAuth, adminOnly, shabb
 
 // ---------- admin auth ----------
 app.post('/api/auth/admin/login', loginLimit, async (c) => {
-  const { email, password } = (await readBody(c)) || {};
-  const { Admin, LoginThrottle } = c.get('db').models;
+  const { email, password, mode, previousSession } = c.get('body') || {};
+  const models = c.get('db').models;
+  const { Admin, LoginThrottle } = models;
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const lockedUntil = await activeLock(LoginThrottle, 'admin', normalizedEmail);
   if (lockedUntil) return lockedResponse(c, lockedUntil);
@@ -332,11 +340,66 @@ app.post('/api/auth/admin/login', loginLimit, async (c) => {
     return c.json({ error: 'INVALID_CREDENTIALS', message: 'אימייל או סיסמה שגויים.' }, 401);
   }
   await clearFailures(LoginThrottle, 'admin', normalizedEmail);
+  if (mode === 'manager-mobile') {
+    const { key, mobile } = await startMobileSession(models, admin, previousSession);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ...await adminMobileResponse(admin, mobile, c.env), sessionKey: key, sessionSeconds: SESSION_SECONDS });
+  }
   const token = await signToken({ id: String(admin._id), email: admin.email, role: admin.role }, '12h', c.env);
   return c.json({ token, admin: { id: String(admin._id), name: admin.name, email: admin.email, role: admin.role } });
 });
 
 app.get('/api/auth/admin/me', requireAuth, (c) => c.json({ admin: c.get('user') }));
+
+async function adminMobileResponse(admin, mobile, env) {
+  return {
+    token: await mobileAccessToken(admin, mobile, env), accessSeconds: ACCESS_SECONDS,
+    admin: { id: String(admin._id), name: admin.name, role: admin.role },
+    pushPublicKey: pushConfig(env)?.publicKey || null, pushEnabled: Boolean(mobile.push?.endpoint)
+  };
+}
+app.post('/api/auth/admin/mobile-refresh', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const id = await sessionId(c.get('body')?.session);
+  const { Admin, AdminMobileSession } = c.get('db').models;
+  const mobile = id && await AdminMobileSession.findOne({ _id: id, expiresAt: { $gt: new Date() } }).lean();
+  const admin = mobile && await Admin.findOne({ _id: mobile.admin, active: true, role: { $in: ['manager', 'admin'] } }).select('name role').lean();
+  if (!admin) return c.json({ error: 'INVALID_TOKEN', message: 'החיבור פג. התחברו מחדש.' }, 401);
+  return c.json(await adminMobileResponse(admin, mobile, c.env));
+});
+app.post('/api/auth/admin/mobile-logout', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const id = await sessionId(c.get('body')?.session);
+  if (id) {
+    const session = await c.get('db').models.AdminMobileSession.findOneAndDelete({ _id: id }).lean();
+    if (session?.accessId) c.executionCtx.waitUntil(Promise.resolve().then(() => realtimeStub(c.env).closeMobileSession(session.accessId)).catch(() => {}));
+  }
+  return c.json({ success: true });
+});
+async function mobileOnly(c, next) {
+  if (!c.get('mobileAccessId')) return c.json({ error: 'AUTH_REQUIRED', message: 'יש להתחבר מחדש באפליקציה.' }, 401);
+  return next();
+}
+const mobileFilter = (c) => ({ accessId: c.get('mobileAccessId'), admin: c.get('user').id, expiresAt: { $gt: new Date() } });
+app.put('/api/admin/mobile-push', requireAuth, adminOnly, mobileOnly, async (c) => {
+  if (!pushConfig(c.env)) return c.json({ message: 'התראות הטלפון עדיין אינן זמינות.' }, 503);
+  const push = validatePush(c.get('body'));
+  if (!push) return c.json({ message: 'פרטי ההתראות אינם תקינים. נסו שוב בדפדפן Chrome באנדרואיד.' }, 400);
+  const result = await c.get('db').models.AdminMobileSession.updateOne(mobileFilter(c), { $set: { push } });
+  return result.matchedCount ? c.json({ success: true }) : c.json({ error: 'INVALID_TOKEN' }, 401);
+});
+app.delete('/api/admin/mobile-push', requireAuth, adminOnly, mobileOnly, async (c) => {
+  await c.get('db').models.AdminMobileSession.updateOne(mobileFilter(c), { $unset: { push: '' } });
+  return c.json({ success: true });
+});
+const testPushLimit = createRateLimit({ windowMs: 60_000, max: 3 });
+app.post('/api/admin/mobile-push/test', requireAuth, adminOnly, mobileOnly, testPushLimit, async (c) => {
+  const models = c.get('db').models;
+  const mobile = await models.AdminMobileSession.findOne(mobileFilter(c)).lean();
+  if (!mobile?.push) return c.json({ message: 'יש להפעיל התראות במכשיר לפני שליחת הבדיקה.' }, 409);
+  const sent = await sendMobilePush(models, mobile, { type: 'test' }, pushConfig(c.env));
+  return sent ? c.json({ success: true }) : c.json({ message: 'לא הצלחנו לשלוח את התראת הבדיקה. בדקו את ההרשאות ונסו שוב.' }, 502);
+});
 
 // ---------- customer auth ----------
 function customerResponse(user, token) {
@@ -602,6 +665,7 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
     fulfillment: createdOrder.fulfillment, credit: createdOrder.credit, createdAt: createdOrder.createdAt
   });
   c.executionCtx.waitUntil(notifyTelegramOrder(c.env, createdOrder));
+  c.executionCtx.waitUntil(notifyMobileOrder(acquireDb, c.env, createdOrder._id).catch(error => console.warn('Mobile order notification failed', error?.name || 'UNKNOWN')));
 
   return c.json({ order: createdOrder, message: 'ההזמנה נשמרה ותשלום ומשלוח יתואמו טלפונית.' }, 201);
 });
@@ -724,6 +788,13 @@ app.get('/api/admin/orders', requireAuth, adminOnly, async (c) => {
   const orders = result.slice(0, pageSize);
   const lastOrder = orders[orders.length - 1];
   return c.json({ orders, nextCursor: hasMore && lastOrder ? { createdAt: lastOrder.createdAt, id: String(lastOrder._id) } : null });
+});
+
+app.get('/api/admin/orders/:id', requireAuth, adminOnly, async (c) => {
+  const id = c.req.param('id');
+  const order = isValidObjectId(id) && await c.get('db').models.Order.findById(id).lean();
+  if (!order) return c.json({ message: 'ההזמנה לא נמצאה.' }, 404);
+  return c.json({ order });
 });
 
 app.patch('/api/admin/orders/:id/status', requireAuth, adminOnly, shabbatGuard, async (c) => {
@@ -1034,11 +1105,15 @@ app.get('/realtime', async (c) => {
   const offered = (c.req.header('sec-websocket-protocol') || '').split(',').map((p) => p.trim());
   const token = offered.length === 2 && offered[0] === 'bearer' ? offered[1] : null;
   if (!token) return c.json({ error: 'AUTH_REQUIRED' }, 401);
+  let decoded;
   try {
-    const decoded = await verifyToken(token, c.env);
+    decoded = await verifyToken(token, c.env);
     const lease = await acquireDb(c.env);
     const db = lease.db;
     try {
+      if (decoded.role === 'customer' || (decoded.scope === 'manager-mobile' && !(await activeMobileSession(db.models, decoded.sid, decoded.id)))) {
+        return c.json({ error: 'UNAUTHORIZED' }, 401);
+      }
       const admin = await db.models.Admin.findById(decoded.id).select('role active').lean();
       if (!admin?.active || !['admin', 'manager'].includes(admin.role)) {
         return c.json({ error: 'FORBIDDEN' }, 403);
@@ -1050,7 +1125,14 @@ app.get('/realtime', async (c) => {
     return c.json({ error: 'UNAUTHORIZED' }, 401);
   }
   // WebSocket upgrade responses must pass through the socket object itself
-  const response = await realtimeStub(c.env).fetch(c.req.raw);
+  const internal = new Request(c.req.raw);
+  internal.headers.delete('x-realtime-mobile-id');
+  internal.headers.delete('x-realtime-mobile-exp');
+  if (decoded.scope === 'manager-mobile') {
+    internal.headers.set('x-realtime-mobile-id', decoded.sid);
+    internal.headers.set('x-realtime-mobile-exp', String(decoded.exp));
+  }
+  const response = await realtimeStub(c.env).fetch(internal);
   return new Response(null, {
     status: 101,
     webSocket: response.webSocket,

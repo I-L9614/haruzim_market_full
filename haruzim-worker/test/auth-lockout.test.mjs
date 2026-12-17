@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { registerModelsOn } from '../src/models.js';
 import worker from '../src/index.js';
+import { sessionId } from "../src/adminMobileSession.js";
 import { MAX_FAILURES, LOCK_MS, lockKey } from '../src/loginLock.js';
 
 let repl, conn, models, env;
@@ -37,7 +38,7 @@ before(async () => {
   const rate = { check: async (key, ms, max) => ({ allowed: true, max, count: 1, resetAt: Date.now() + ms }) };
   const auth = { hashPassword: p => bcrypt.hash(p, 4), verifyPassword: (p, h) => bcrypt.compare(p, h) };
   const binding = stub => ({ idFromName: x => x, get: () => stub });
-  env = { MONGO_URI: repl.getUri(), JWT_SECRET: randomBytes(48).toString('hex'), DIRECT_MODE: '1', NODE_ENV: 'production', AUTH_DO: binding(auth), REALTIME_DO: binding({ broadcast: async () => ({ delivered: 0 }) }), RATE_LIMIT_DO: binding(rate) };
+  env = { MONGO_URI: repl.getUri(), JWT_SECRET: randomBytes(48).toString('hex'), DIRECT_MODE: '1', NODE_ENV: 'production', AUTH_DO: binding(auth), REALTIME_DO: binding({ broadcast: async () => ({ delivered: 0 }), closeMobileSession: async () => {} }), RATE_LIMIT_DO: binding(rate) };
 });
 after(async () => { await Promise.allSettled(pending); await conn?.close(); await repl?.stop(); });
 
@@ -123,4 +124,62 @@ test('email normalization: case and whitespace map to the same account key', asy
   for (let i = 1; i < MAX_FAILURES; i++) assert.equal((await customerLogin('  OTHER-Customer@Test.INVALID ', 'nope')).status, 401);
   assert.equal((await customerLogin(OTHER_EMAIL, 'nope')).status, 429);
   await models.LoginThrottle.deleteOne({ _id: lockKey('customer', OTHER_EMAIL) });
+});
+
+async function mobileCall(path, { method = 'POST', body, token } = {}) {
+  const response = await worker.fetch(new Request(`https://local.test${path}`, {
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: method === 'GET' || method === 'DELETE' ? undefined : JSON.stringify(body || {})
+  }), env, { waitUntil: p => pending.push(p) });
+  return { status: response.status, data: await response.json() };
+}
+const mobileLogin = (previousSession) => mobileCall('/api/auth/admin/login', { body: { email: ADMIN_EMAIL, password: PASSWORD, mode: 'manager-mobile', previousSession } });
+const refresh = (session) => mobileCall('/api/auth/admin/mobile-refresh', { body: { session } });
+const me = (token) => mobileCall('/api/auth/admin/me', { method: 'GET', token });
+
+test('mobile refresh lasts 30 days per device, survives concurrent requests and does not affect desktop or other devices', async () => {
+  const a = await mobileLogin(), b = await mobileLogin(), desktop = await adminLogin(ADMIN_EMAIL, PASSWORD);
+  assert.equal(a.status, 200);
+  assert.equal(a.data.sessionSeconds, 2592000);
+  assert.equal(a.data.accessSeconds, 600);
+  assert.notEqual(a.data.sessionKey, b.data.sessionKey);
+  assert.equal(desktop.data.sessionKey, undefined);
+  const session = await models.AdminMobileSession.findOne({ _id: await sessionId(a.data.sessionKey) }).lean();
+  assert.notEqual(session._id, a.data.sessionKey);
+  assert.ok(session.expiresAt - Date.now() >= 2591990000);
+  const two = await Promise.all([refresh(a.data.sessionKey), refresh(a.data.sessionKey)]);
+  assert.deepEqual(two.map(r => r.status), [200, 200]);
+  assert.equal(two[0].data.sessionKey, undefined);
+  assert.equal((await me(two[0].data.token)).status, 200);
+  assert.equal((await mobileCall('/api/auth/admin/mobile-logout', { body: { session: a.data.sessionKey } })).status, 200);
+  assert.equal((await me(two[0].data.token)).status, 401);
+  assert.equal((await refresh(a.data.sessionKey)).status, 401);
+  assert.equal((await me(desktop.data.token)).status, 200);
+  assert.equal((await refresh(b.data.sessionKey)).status, 200);
+  await models.AdminMobileSession.updateOne({ _id: await sessionId(b.data.sessionKey) }, { $set: { expiresAt: new Date(0) } });
+  assert.equal((await refresh(b.data.sessionKey)).status, 401);
+  assert.equal((await me(b.data.token)).status, 401);
+});
+
+test('mobile push requires a current device session, with per-device opt-in and revocation on account replacement', async () => {
+  env.MOBILE_PUSH_PUBLIC_KEY = 'placeholder'; env.MOBILE_PUSH_PRIVATE_KEY = 'placeholder'; env.MOBILE_PUSH_SUBJECT = 'mailto:unit-test@example.com';
+  const a = await mobileLogin();
+  const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/test:unit', keys: { p256dh: 'B' + 'A'.repeat(86), auth: 'A'.repeat(22) } };
+  const register = (token, body) => mobileCall('/api/admin/mobile-push', { method: 'PUT', token, body });
+  assert.equal((await register(undefined, subscription)).status, 401);
+  assert.equal((await register(a.data.token, { ...subscription, endpoint: 'https://example.com/path' })).status, 400);
+  assert.equal((await register(a.data.token, subscription)).status, 200);
+  assert.equal((await refresh(a.data.sessionKey)).data.pushEnabled, true);
+  assert.equal((await mobileCall('/api/admin/mobile-push', { method: 'DELETE', token: a.data.token })).status, 200);
+  assert.equal((await refresh(a.data.sessionKey)).data.pushEnabled, false);
+  assert.equal((await register(a.data.token, subscription)).status, 200);
+  const replacement = await mobileLogin(a.data.sessionKey);
+  assert.equal(replacement.data.pushEnabled, false);
+  assert.equal((await refresh(a.data.sessionKey)).status, 401);
+  const admin = await models.Admin.findOne({ email: ADMIN_EMAIL }).lean();
+  try {
+    await models.Admin.updateOne({ _id: admin._id }, { $set: { active: false } });
+    assert.equal((await refresh(replacement.data.sessionKey)).status, 401);
+    assert.equal((await me(replacement.data.token)).status, 401);
+  } finally { await models.Admin.updateOne({ _id: admin._id }, { $set: { active: true } }); }
 });

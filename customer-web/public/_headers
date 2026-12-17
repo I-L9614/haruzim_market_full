@@ -1,0 +1,17 @@
+/manager/
+  Cache-Control: no-cache, must-revalidate
+/manager/index.html
+  Cache-Control: no-cache, must-revalidate
+/manager/mobile.js
+  Cache-Control: no-cache, must-revalidate
+/manager/sw.js
+  Cache-Control: no-cache, must-revalidate
+/manager/android-shell.json
+  Cache-Control: no-cache, must-revalidate
+/.well-known/assetlinks.json
+  Cache-Control: no-cache, must-revalidate
+  Content-Type: application/json
+/manager/revision.json
+  Cache-Control: no-store
+/manager/credit-assets/*
+  Cache-Control: no-cache, must-revalidate

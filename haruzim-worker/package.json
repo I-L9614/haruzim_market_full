@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "bcryptjs": "^3.0.2",
     "hono": "^4",
     "jose": "^6",
@@ -13,6 +14,6 @@
     "wrangler": "^4"
   },
   "scripts": {
-    "test": "node --experimental-loader ./test/cloudflare-loader.mjs --test ./test/credit.test.mjs ./test/auth-lockout.test.mjs"
+    "test": "node --experimental-loader ./test/cloudflare-loader.mjs --test ./test/credit.test.mjs ./test/auth-lockout.test.mjs ./test/mobile-push.test.mjs"
   }
 }

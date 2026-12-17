@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="manager-revision" content="MANAGER_BUILD_REVISION">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#2e6b3f">
 <meta name="mobile-web-app-capable" content="yes">
@@ -69,6 +70,14 @@
   .live-dot.on { background: #2e6b3f; }
   .live { font-size: .72rem; color: #77856b; }
   select, textarea { display: block; width: 100%; margin-top: 5px; padding: 11px 12px; border: 1.5px solid #28543b2e; border-radius: 10px; font-size: 1rem; background: #fff; font-family: inherit; }
+  .update-card { padding: 12px 14px; margin-bottom: 10px; border-radius: 12px; background: #eef1f6; color: #354253; font-size: .86rem; }
+  .update-card[href] { display: block; color: #2e6b3f; font-weight: 700; }
+  .update-card[hidden], .phone-push[hidden] { display: none; }
+  #ordersView.credit-open > :not(#creditWidget) { display: none; }
+  .phone-push h2 { font-size: 1rem; margin-bottom: 6px; }
+  .phone-push p { font-size: .84rem; color: #40513a; line-height: 1.45; }
+  .phone-push .push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .phone-push .push-actions button:not([hidden]) { margin-top: 8px; min-height: 44px; color: #225332; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .add-body { margin-top: 12px; }
   .add-card h3 { font-size: .95rem; margin-bottom: 10px; color: #2e6b3f; }
@@ -90,7 +99,13 @@
   <div class="shabbat" id="shabbat"></div>
   <div class="err" id="err" style="display:none" role="alert"></div>
 
-  <div class="card login-card" id="loginView">
+  <div class="update-card" id="webUpdate" hidden role="status">יש גרסה חדשה. סיימו לערוך או לשמור; העדכון ייטען כשלא תתבצע עריכה.</div>
+  <a class="update-card" id="nativeUpdate" hidden rel="noopener noreferrer">גרסה חדשה לאנדרואיד · להורדה ולהתקנה</a>
+  <div class="card" id="sessionView" role="status">
+    <p id="sessionText">בודק אם החיבור במכשיר עדיין פעיל…</p>
+    <button class="icon-btn" type="button" id="sessionRetry" hidden>ניסיון חוזר</button>
+  </div>
+  <div class="card login-card" id="loginView" style="display:none">
     <h2>כניסת מנהל</h2>
     <p>גישה להזמנות החנות מהטלפון. פרטי ההתחברות זהים לתוכנת הניהול במחשב.</p>
     <form id="loginForm">
@@ -102,6 +117,15 @@
 
   <div id="ordersView" style="display:none">
     <div id="creditWidget"></div>
+    <section class="card phone-push" id="pushSettings" hidden aria-labelledby="pushTitle">
+      <h2 id="pushTitle">התראות בטלפון</h2>
+      <p id="pushStatus" role="status"></p>
+      <div class="push-actions">
+        <button class="icon-btn" id="pushEnable" type="button">הפעלת התראות</button>
+        <button class="icon-btn" id="pushTest" type="button" hidden>שליחת התראת בדיקה</button>
+        <button class="icon-btn" id="pushDisable" type="button" hidden>כיבוי התראות</button>
+      </div>
+    </section>
     <div class="card add-card">
       <button class="toggle add-toggle" id="addToggle" type="button">＋ הוספת מוצר או קטגוריה ▾</button>
       <div class="add-body" id="addBody" style="display:none">
@@ -144,11 +168,54 @@
   </div>
 </div>
 <script>
-if ('serviceWorker' in navigator) { navigator.serviceWorker.register('/manager/sw.js'); }
 const API = 'https://haruzim-api.haruzim-probe.workers.dev';
 const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem('hmgr_token') || '';
-let adminName = localStorage.getItem('hmgr_name') || '';
+let token = '', adminName = '', expiresAt = 0, accountVersion = 0, ending = false;
+let refreshInFlight, wsRetry, activeWrites = 0, latestSession;
+let pendingOrder = new URL(location.href).searchParams.get('order');
+try { localStorage.removeItem('hmgr_token'); localStorage.removeItem('hmgr_name'); } catch {}
+function publishCreditAuth() {
+  window.haruzimCreditAuth = { token, disabled: shabbatClosed || ending };
+  window.dispatchEvent(new CustomEvent('manager-credit-auth', { detail: window.haruzimCreditAuth }));
+}
+function acceptSession(data) {
+  token = data.token;
+  expiresAt = Date.now() + data.accessSeconds * 1000;
+  adminName = data.admin?.name || '';
+  latestSession = data;
+  publishCreditAuth();
+}
+async function sessionCall(action, body = {}) {
+  try {
+    const res = await fetch('/manager/session/' + action, {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    return { res, data: await res.json().catch(() => ({})) };
+  } catch { throw new Error('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.'); }
+}
+function refreshSession(force = false) {
+  if (ending) return Promise.resolve(false);
+  if (!force && token && Date.now() < expiresAt - 120000) return Promise.resolve(true);
+  if (refreshInFlight) return refreshInFlight;
+  const version = accountVersion;
+  refreshInFlight = (async () => {
+    const { res, data } = await sessionCall('refresh');
+    if (version !== accountVersion || ending) return false;
+    if (res.status === 401) { clearSession(); return false; }
+    if (!res.ok || !data.token) throw new Error(hebrewError(data, res, 'לא הצלחנו לבדוק את החיבור. נסו שוב.'));
+    acceptSession(data);
+    return true;
+  })().finally(() => { refreshInFlight = undefined; });
+  return refreshInFlight;
+}
+async function restoreSession() {
+  $('sessionView').style.display = 'block';
+  $('sessionRetry').hidden = true;
+  $('sessionText').textContent = 'בודק אם החיבור במכשיר עדיין פעיל…';
+  try { if (await refreshSession()) showApp(); }
+  catch (error) { $('sessionText').textContent = error.message; $('sessionRetry').hidden = false; }
+}
 let shabbatClosed = false;
 let orders = [];
 let ws = null;
@@ -168,20 +235,28 @@ function hebrewError(data, res, fallback) {
   return fallback;
 }
 async function api(path, opts = {}) {
-  let res;
+  const version = accountVersion;
+  if (!(await refreshSession()) || version !== accountVersion) throw new Error('יש להתחבר מחדש.');
+  const send = async () => {
+    try {
+      return await fetch(API + '/api' + path, {
+        method: opts.method || 'GET', cache: 'no-store',
+        headers: Object.assign({ 'Authorization': 'Bearer ' + token }, opts.body ? { 'Content-Type': 'application/json' } : {}),
+        body: opts.body ? JSON.stringify(opts.body) : undefined
+      });
+    } catch { throw new Error('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.'); }
+  };
+  const writing = opts.method && opts.method !== 'GET';
+  if (writing) activeWrites++;
   try {
-    res = await fetch(API + '/api' + path, {
-      method: opts.method || 'GET',
-      headers: Object.assign({ 'Authorization': 'Bearer ' + token }, opts.body ? { 'Content-Type': 'application/json' } : {}),
-      body: opts.body ? JSON.stringify(opts.body) : undefined
-    });
-  } catch { throw new Error('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.'); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (res.status === 401) { logout(); }
-    throw new Error(hebrewError(data, res, 'הפעולה נכשלה. נסו שוב.'));
-  }
-  return data;
+    let res = await send();
+    // Only retry on a rejected credential. The Worker checks authorization before writing.
+    if (res.status === 401 && version === accountVersion && await refreshSession(true)) res = await send();
+    if (version !== accountVersion || ending) throw new Error('החיבור השתנה. נסו שוב.');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(hebrewError(data, res, 'הפעולה נכשלה. נסו שוב.'));
+    return data;
+  } finally { if (writing) activeWrites--; }
 }
 function showErr(msg) { const e = $('err'); e.textContent = msg; e.style.display = msg ? 'block' : 'none'; if (msg) setTimeout(() => { e.style.display = 'none'; }, 7000); }
 function getFulfillment(o) { return (o.fulfillment && o.fulfillment.status) || (['shipped','delivered','cancelled'].includes(o.status) ? o.status : 'pending'); }
@@ -196,7 +271,7 @@ async function loadShabbat() {
   const s = $('shabbat');
   if (shabbatClosed) { s.textContent = 'החנות סגורה כרגע (שבת/חג). צפייה אפשרית, עדכון סטטוסים יחזור במוצאי השבת.'; s.classList.add('show'); }
   else s.classList.remove('show');
-  window.dispatchEvent(new CustomEvent('manager-credit-auth', { detail: { token, disabled: shabbatClosed } }));
+  publishCreditAuth();
   $('catBtn').disabled = shabbatClosed; $('prodBtn').disabled = shabbatClosed;
 }
 
@@ -255,16 +330,35 @@ async function loadOrders() {
   try {
     const data = await api('/admin/orders');
     orders = data.orders || [];
+    if (/^[a-f0-9]{24}$/i.test(pendingOrder || '') && !orders.some(order => order._id === pendingOrder)) {
+      try { const { order } = await api('/admin/orders/' + pendingOrder); if (token && order) orders.unshift(order); } catch { /* list remains available */ }
+    }
+    if (!token) return;
     renderOrders();
+    if (/^[a-f0-9]{24}$/i.test(pendingOrder || '')) {
+      const index = orders.findIndex(order => order._id === pendingOrder);
+      const selected = index < 0 ? null : $('orders').querySelector(`.order[data-i="${index}"]`);
+      pendingOrder = '';
+      if (selected) { selected.querySelector('.toggle').click(); selected.scrollIntoView({ block: 'center' }); }
+    }
   } catch (e) { showErr(e.message); }
 }
 
-function connectWs() {
-  if (ws) try { ws.close(); } catch {}
-  ws = new WebSocket(API.replace(/^http/, 'ws') + '/realtime', ['bearer', token]);
-  ws.onopen = () => $('liveDot').classList.add('on');
-  ws.onclose = () => { $('liveDot').classList.remove('on'); setTimeout(() => { if (token) connectWs(); }, 5000); };
-  ws.onmessage = (m) => {
+async function connectWs() {
+  clearTimeout(wsRetry);
+  if (ws || !token || ending) return;
+  try { if (!(await refreshSession())) return; }
+  catch { wsRetry = setTimeout(connectWs, 10000); return; }
+  if (ws || !token || ending) return;
+  const socket = ws = new WebSocket(API.replace(/^http/, 'ws') + '/realtime', ['bearer', token]);
+  socket.onopen = () => $('liveDot').classList.add('on');
+  socket.onclose = () => {
+    if (ws !== socket) return;
+    ws = null;
+    $('liveDot').classList.remove('on');
+    if (token && !ending) wsRetry = setTimeout(connectWs, 5000);
+  };
+  socket.onmessage = (m) => {
     try {
       const { event, payload } = JSON.parse(m.data);
       if (event === 'creditUpdated') window.dispatchEvent(new Event('manager-credit-refresh'));
@@ -281,19 +375,37 @@ function connectWs() {
 }
 
 function showApp() {
+  $('sessionView').style.display = 'none';
   $('loginView').style.display = 'none';
   $('ordersView').style.display = 'block';
   $('who').textContent = adminName;
   loadShabbat(); loadOrders(); loadCategories(); connectWs();
+  window.haruzimMobileReady?.(latestSession, api);
 }
-function logout() {
-  token = ''; adminName = '';
-  window.dispatchEvent(new CustomEvent('manager-credit-auth', { detail: { token: '', disabled: true } }));
-  localStorage.removeItem('hmgr_token'); localStorage.removeItem('hmgr_name');
+function clearSession() {
+  accountVersion++;
+  token = ''; adminName = ''; expiresAt = 0; latestSession = undefined;
+  clearTimeout(wsRetry);
   if (ws) { const w = ws; ws = null; try { w.close(); } catch {} }
-  $('ordersView').style.display = 'none'; $('loginView').style.display = 'block'; $('who').textContent = '';
+  $('liveDot').classList.remove('on');
+  $('pushSettings').hidden = true;
+  $('prodForm').reset(); $('catForm').reset(); clearPickedImage();
+  orders = []; $('orders').replaceChildren();
+  $('ordersView').style.display = 'none'; $('sessionView').style.display = 'none';
+  $('loginView').style.display = 'block'; $('who').textContent = '';
+  publishCreditAuth();
 }
-
+async function logout() {
+  if (ending) return;
+  ending = true;
+  $('logoutBtn').disabled = true;
+  try {
+    const { res, data } = await sessionCall('logout');
+    if (!res.ok) throw new Error(hebrewError(data, res, 'לא הצלחנו להתנתק. יש לנסות שוב.'));
+    clearSession();
+  } catch (e) { showErr(e.message); }
+  finally { ending = false; $('logoutBtn').disabled = false; }
+}
 let categories = [];
 async function loadCategories() {
   try {
@@ -301,7 +413,7 @@ async function loadCategories() {
     categories = data.categories || [];
     const sel = $('pCat');
     sel.innerHTML = categories.length
-      ? categories.map(c => '<option value="' + c._id + '">' + c.name + '</option>').join('')
+      ? categories.map(c => '<option value="' + esc(c._id) + '">' + esc(c.name) + '</option>').join('')
       : '<option value="">אין קטגוריות - צרו קטגוריה קודם</option>';
   } catch (e) { showErr(e.message); }
 }
@@ -423,11 +535,12 @@ $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'מתחבר…';
   try {
-    const res = await fetch(API + '/api/auth/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: $('email').value, password: $('password').value }) });
-    const data = await res.json().catch(() => ({}));
+    const { res, data } = await sessionCall('login', { email: $('email').value, password: $('password').value });
     if (!res.ok) throw new Error(hebrewError(data, res, 'ההתחברות נכשלה.'));
-    token = data.token; adminName = (data.admin && data.admin.name) || '';
-    localStorage.setItem('hmgr_token', token); localStorage.setItem('hmgr_name', adminName);
+    if (!data.token) throw new Error('לא הצלחנו לפתוח את החיבור.');
+    accountVersion++;
+    acceptSession(data);
+    $('email').value = ''; $('password').value = '';
     showApp();
   } catch (e2) { showErr(e2.message === 'Failed to fetch' ? 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.' : e2.message); }
   btn.disabled = false; btn.textContent = 'התחברות';
@@ -435,8 +548,23 @@ $('loginForm').addEventListener('submit', async (e) => {
 $('refreshBtn').addEventListener('click', () => { loadShabbat(); loadOrders(); });
 $('logoutBtn').addEventListener('click', logout);
 
-if (token) showApp();
+$('sessionRetry').addEventListener('click', restoreSession);
+window.haruzimCanReload = () => !ending && !activeWrites && !refreshInFlight && !$('loginBtn').disabled
+  && !$('pushEnable').disabled && !$('pImgFile').files.length
+  && !['email', 'password', 'catName', 'pName', 'pPrice', 'pPromo', 'pStock', 'pImg', 'pDesc'].some(id => $(id).value.trim())
+  && !$('orders').querySelector('.open') && !$('ordersView').classList.contains('credit-open');
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ({ data }) => {
+  if (data?.type !== 'haruzim-open-order' || !/^[a-f0-9]{24}$/i.test(data.orderId || '')) return;
+  pendingOrder = data.orderId;
+  if (token) loadOrders();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token) { loadOrders(); connectWs(); } });
+setInterval(() => {
+  if (!document.hidden && token) refreshSession().catch(() => {});
+}, 60_000);
+window.addEventListener('DOMContentLoaded', restoreSession, { once: true });
 </script>
+<script type="module" src="/manager/mobile.js"></script>
 <script type="module" src="/manager/credit-assets/credit.js"></script>
 <footer class="il-footer" aria-label="זכויות וקרדיט לפיתוח">
   <div class="il-footer__rights"><b>© 2026 חרוזים מרקט</b><br />כל הזכויות בתוכן שמורות לבעלי האתר.</div>

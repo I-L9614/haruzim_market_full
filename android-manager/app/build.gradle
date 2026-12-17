@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'il.haruzim.manager'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'il.haruzim.manager'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+    signingConfigs {
+        if (System.getenv('HARUZIM_ANDROID_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('HARUZIM_ANDROID_KEYSTORE'))
+                storePassword System.getenv('HARUZIM_ANDROID_STORE_PASSWORD')
+                keyAlias System.getenv('HARUZIM_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('HARUZIM_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.preview'
+            resValue 'string', 'app_name', 'ניהול חרוזים (בדיקה)'
+        }
+        release {
+            resValue 'string', 'app_name', 'ניהול חרוזים'
+            if (signingConfigs.findByName('release')) signingConfig signingConfigs.release
+        }
+    }
+}
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2' }
