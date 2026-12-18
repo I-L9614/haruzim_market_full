@@ -25,8 +25,8 @@ function authStub(env) {
   return env.AUTH_DO.get(env.AUTH_DO.idFromName('auth'));
 }
 
-function realtimeStub(env) {
-  return env.REALTIME_DO.get(env.REALTIME_DO.idFromName('admin-feed'));
+function realtimeStub(env, mobile = false) {
+  return env.REALTIME_DO.get(env.REALTIME_DO.idFromName(mobile ? 'admin-mobile-feed-v1' : 'admin-feed'));
 }
 
 function broadcast(c, event, payload) {
@@ -36,6 +36,12 @@ function broadcast(c, event, payload) {
   // round-trip converts them to plain strings/dates before the call.
   const safePayload = JSON.parse(JSON.stringify(payload));
   c.executionCtx.waitUntil(stub.broadcast(event, safePayload).catch((e) => console.warn('broadcast failed', e.name)));
+  if (['newOrder', 'orderUpdated', 'creditUpdated'].includes(event)) {
+    // Mobile uses a fresh instance so a warm desktop instance cannot use its
+    // previous socket handling on this new traffic. No customer data crosses it.
+    const update = event === 'newOrder' ? { total: Number(safePayload.total) } : {};
+    c.executionCtx.waitUntil(realtimeStub(c.env, true).broadcast(event, update).catch(e => console.warn('mobile broadcast failed', e.name)));
+  }
 }
 
 async function readBody(c) {
@@ -372,7 +378,7 @@ app.post('/api/auth/admin/mobile-logout', async (c) => {
   const id = await sessionId(c.get('body')?.session);
   if (id) {
     const session = await c.get('db').models.AdminMobileSession.findOneAndDelete({ _id: id }).lean();
-    if (session?.accessId) c.executionCtx.waitUntil(Promise.resolve().then(() => realtimeStub(c.env).closeMobileSession(session.accessId)).catch(() => {}));
+    if (session?.accessId) c.executionCtx.waitUntil(Promise.resolve().then(() => realtimeStub(c.env, true).closeMobileSession(session.accessId)).catch(() => {}));
   }
   return c.json({ success: true });
 });
@@ -1132,7 +1138,7 @@ app.get('/realtime', async (c) => {
     internal.headers.set('x-realtime-mobile-id', decoded.sid);
     internal.headers.set('x-realtime-mobile-exp', String(decoded.exp));
   }
-  const response = await realtimeStub(c.env).fetch(internal);
+  const response = await realtimeStub(c.env, decoded.scope === 'manager-mobile').fetch(internal);
   return new Response(null, {
     status: 101,
     webSocket: response.webSocket,
@@ -1149,7 +1155,7 @@ registerApp((request, env, ctx) => app.fetch(request, { ...env, SHARED_DB: '1' }
 export default {
   async fetch(request, env, ctx) {
     if (env.DIRECT_MODE === '1') return app.fetch(request, env, ctx);
-    const stub = env.AUTH_DO.get(env.AUTH_DO.idFromName('api-v3-availability'));
+    const stub = env.AUTH_DO.get(env.AUTH_DO.idFromName('api-v4-manager-mobile'));
     return stub.fetch(request);
   }
 };
