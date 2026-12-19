@@ -102,7 +102,7 @@ input::placeholder,textarea::placeholder { color:#a1b5a8; opacity:1; }
 .stock-check input { accent-color:#79bb67; }
 .banner,.shabbat,.update-card { background:#3b3022; border:1px solid #785d36; color:#ffe2af; }
 .err,.pane-notice.is-error { background:var(--danger-surface); border:1px solid #805458; color:var(--danger); }
-.order-meta,.live,.login-card p,.empty,.img-note,.form-hint,.connection-card p,.phone-push p,.report-card li,.report-card dl div,.report-card > p,.manager-row p,.il-footer,.il-footer a { color:var(--muted); }
+.order-meta,.live,.login-card p,.empty,.img-note,.form-hint,.connection-card p,.phone-push p,.report-card li,.report-card dl div,.report-card > p,.manager-row p { color:var(--muted); }
 .badge { background:#433825; color:#ffe2b0; }
 .badge.paid,.pane-notice,.form-ok { background:var(--mint); color:var(--leaf); }
 .badge.shipped { background:#24394d; color:#d4ebff; }
@@ -196,3 +196,35 @@ input::placeholder,textarea::placeholder { color:#a1b5a8; opacity:1; }
 #creditWidget .credit-panel .error-banner { background:var(--danger-surface); color:var(--danger); }
 @media (max-width:350px) { .header-account .who { display:none; } .header-live { font-size:.62rem; } .wrap { padding-inline:12px; } .sector-role { font-size:.62rem; } }
 #inventoryCount { color:var(--muted); }
+
+/* The shop keeps its light footer. Only the manager uses this treatment. */
+.manager-footer {
+  width: min(608px, calc(100% - 32px)); margin: 0 auto 8px;
+  padding: 14px 16px; gap: 12px 20px; flex-flow: row-reverse wrap;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  color: var(--muted);
+}
+.manager-footer .il-footer__links { gap: 10px 16px; }
+.manager-footer .il-footer__brand { gap: 9px; margin: 0; }
+.manager-footer .il-footer__brand small { color: var(--muted); }
+.manager-footer .il-footer__brand strong,.manager-footer .il-footer__rights b { color: var(--ink); }
+.manager-footer .il-footer__brand strong { font-size: 16px; }
+.manager-footer__mark {
+  display: grid; place-items: center; flex: none; width: 42px; height: 42px;
+  background: #e4eee3; border-radius: 9px;
+}
+.manager-footer .manager-footer__mark img { width: 30px; height: 32px; }
+.manager-footer__actions {
+  display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 12px;
+}
+.manager-footer a { color: var(--leaf); font-size: 13px; padding-inline: 4px; }
+.manager-footer a:focus-visible { outline-color: var(--focus); outline-offset: 1px; }
+.manager-footer .il-footer__privacy { border: 0; order: 0; }
+@media (max-width: 680px) {
+  .manager-footer { flex-direction: column; gap: 6px; padding: 14px 12px 12px; }
+  .manager-footer .il-footer__links { gap: 3px; }
+  .manager-footer .il-footer__rights { border-color: var(--line); padding-top: 10px; }
+}
+@media (max-width: 350px) {
+  .manager-footer { width: calc(100% - 24px); }
+}
