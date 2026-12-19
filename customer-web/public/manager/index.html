@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="manager-revision" content="MANAGER_BUILD_REVISION">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#2e6b3f">
+<meta name="theme-color" content="#13211b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -62,8 +62,6 @@
   .actions .danger { background: #fff; color: #8f1f1f; border: 1.5px solid #8f1f1f33; grid-column: 1 / -1; }
   .toggle { font-size: .78rem; color: #2e6b3f; background: none; border: 0; font-weight: 800; margin-top: 8px; }
   .empty { text-align: center; color: #77856b; padding: 40px 0; font-size: .9rem; }
-  .refresh-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-  .refresh-row h2 { font-size: 1rem; }
   .icon-btn { background: #fff; border: 1.5px solid #28543b2e; color: #2e6b3f; border-radius: 10px; padding: 7px 14px; font-weight: 800; font-size: .8rem; }
   .logout { background: none; border: 0; color: #77856b; font-size: .75rem; text-decoration: underline; }
   .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #c3ccb9; margin-inline-end: 5px; }
@@ -73,7 +71,7 @@
   .update-card { padding: 12px 14px; margin-bottom: 10px; border-radius: 12px; background: #eef1f6; color: #354253; font-size: .86rem; }
   .update-card[href] { display: block; color: #2e6b3f; font-weight: 700; }
   .update-card[hidden], .phone-push[hidden] { display: none; }
-  #ordersView.credit-open > :not(#creditWidget) { display: none; }
+
   .phone-push h2 { font-size: 1rem; margin-bottom: 6px; }
   .phone-push p { font-size: .84rem; color: #40513a; line-height: 1.45; }
   .phone-push .push-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -87,12 +85,13 @@
   .add-toggle { margin-top: 0; font-size: .9rem; }
 </style>
 <link rel="stylesheet" href="/manager/credit-assets/credit.css">
+<link rel="stylesheet" href="/manager/parity.css">
 <link rel="stylesheet" href="/developer-footer.css" />
 </head>
 <body>
 <header>
-  <h1>חרוזים מרקט · ניהול</h1>
-  <span class="who" id="who"></span>
+  <div class="store-brand"><span aria-hidden="true" class="brand-mark"><span class="nav-glyph" data-glyph="inventory"></span></span><div><h1>חרוזים מרקט</h1><small>מערכת ניהול החנות</small></div></div>
+  <div class="header-account"><div class="header-user"><span class="who" id="who"></span><span class="header-live" id="headerLive" hidden><i aria-hidden="true"></i><span id="headerLiveLabel">מתחבר</span></span></div><button class="logout" id="logoutBtn" type="button" hidden>התנתקות</button></div>
 </header>
 <div class="wrap">
   <div class="banner" id="banner" role="status"></div>
@@ -107,7 +106,7 @@
   </div>
   <div class="card login-card" id="loginView" style="display:none">
     <h2>כניסת מנהל</h2>
-    <p>גישה להזמנות החנות מהטלפון. פרטי ההתחברות זהים לתוכנת הניהול במחשב.</p>
+    <p>ניהול החנות מהטלפון. פרטי ההתחברות זהים לתוכנת הניהול במחשב.</p>
     <form id="loginForm">
       <label>אימייל<input type="email" id="email" required autocomplete="username" inputmode="email"></label>
       <label>סיסמה<input type="password" id="password" required autocomplete="current-password"></label>
@@ -115,8 +114,27 @@
     </form>
   </div>
 
-  <div id="ordersView" style="display:none">
+  <main id="ordersView" style="display:none">
     <div id="creditWidget"></div>
+    <section data-pane="dashboard" hidden aria-labelledby="dashboardTitle">
+      <div class="pane-heading"><div><p>מרכז הניהול</p><h2 id="dashboardTitle">לוח בקרה</h2><small>ניהול החנות במשמרת</small></div><button class="icon-btn" id="statsRefresh" type="button">רענון</button></div>
+      <div id="statsMetrics" aria-live="polite"></div>
+      <h3 class="sector-heading">תפעול החנות</h3>
+      <div class="sector-group">
+        <button type="button" data-page="orders"><span class="sector-icon"><span class="nav-glyph" data-glyph="orders"></span></span><span class="sector-copy"><strong>הזמנות והיסטוריה</strong><small>פתוחות, תשלום, משלוח ומסירה</small></span><i></i></button>
+        <button type="button" data-page="inventory"><span class="sector-icon"><span class="nav-glyph" data-glyph="inventory"></span></span><span class="sector-copy"><strong>מלאי ומוצרים</strong><small>תמונות, חיפוש, מחיר, כמות וזמינות</small></span><i></i></button>
+        <button type="button" data-page="credit"><span class="sector-icon"><span class="nav-glyph" data-glyph="credit"></span></span><span class="sector-copy"><strong>לקוחות בהקפה</strong><small>חשבונות, יתרות והיסטוריה</small></span><i></i></button>
+      </div>
+      <h3 class="sector-heading">מערכת והרשאות</h3>
+      <div class="sector-group secondary-sectors">
+        <button type="button" data-page="connection"><span class="sector-icon"><span class="nav-glyph" data-glyph="bell"></span></span><span class="sector-copy"><strong>חיבור והתראות</strong><small>עדכוני הזמנות והתראת בדיקה</small></span><i></i></button>
+        <button type="button" data-page="managers" id="dashboardStaff" hidden><span class="sector-icon"><span class="nav-glyph" data-glyph="staff"></span></span><span class="sector-copy"><strong>ניהול מנהלים</strong><small>הוספה והסרת גישה</small></span><span class="sector-role">לבעלים בלבד</span><i></i></button>
+      </div>
+      <details class="card sales-details" id="salesDetails"><summary><strong>נתוני מכירות</strong><small>הכנסות, התפלגות הזמנות ומוצרים מובילים</small></summary><div id="statsBody" aria-live="polite"></div></details>
+    </section>
+    <section data-pane="connection" hidden aria-labelledby="connectionTitle">
+      <div class="pane-heading"><div><p>הגדרות</p><h2 id="connectionTitle">חיבור והתראות</h2></div></div>
+      <div class="card connection-card"><p id="connectionStatus" role="status">בודק את החיבור להזמנות…</p><button class="icon-btn" type="button" id="refreshAll">רענון נתונים</button></div>
     <section class="card phone-push" id="pushSettings" hidden aria-labelledby="pushTitle">
       <h2 id="pushTitle">התראות בטלפון</h2>
       <p id="pushStatus" role="status"></p>
@@ -126,8 +144,11 @@
         <button class="icon-btn" id="pushDisable" type="button" hidden>כיבוי התראות</button>
       </div>
     </section>
-    <div class="card add-card">
-      <button class="toggle add-toggle" id="addToggle" type="button">＋ הוספת מוצר או קטגוריה ▾</button>
+    </section>
+    <section data-pane="inventory" hidden aria-labelledby="inventoryTitle">
+      <div class="pane-heading"><div><p>קטלוג החנות</p><h2 id="inventoryTitle">מלאי ומוצרים</h2><small>חיפוש, תמונות וזמינות במקום אחד</small></div><button class="btn inventory-add" id="addToggle" type="button" aria-expanded="false" aria-controls="productEditor">＋ הוספה</button></div>
+      <div class="pane-notice" id="inventoryNotice" role="status" hidden></div>
+    <div class="card add-card" id="productEditor" hidden>
       <div class="add-body" id="addBody" style="display:none">
         <div class="form-ok" id="addOk" style="display:none" role="status"></div>
         <form id="catForm">
@@ -137,7 +158,7 @@
         </form>
         <hr class="sep">
         <form id="prodForm">
-          <h3>מוצר חדש</h3>
+          <h3 id="productFormTitle">מוצר חדש</h3>
           <label>שם המוצר<input id="pName" maxlength="160" placeholder="למשל: חרוזים מעורבים 500 גרם" required></label>
           <label>קטגוריה<select id="pCat" required></select></label>
           <div class="two">
@@ -148,24 +169,70 @@
             <label>נמכר ב-<select id="pUnit"><option value="units">יחידות</option><option value="weight">ק״ג (משקל)</option></select></label>
             <label>מלאי (לא חובה)<input id="pStock" type="number" min="0" max="1000000" step="any" inputmode="decimal"></label>
           </div>
+          <label class="stock-check"><input id="pActive" type="checkbox" checked> יש במלאי</label>
           <label class="file-btn">העלאת תמונה מהטלפון או מהמחשב (לא חובה)<input id="pImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></label>
           <div class="img-preview" id="pImgPreview" style="display:none"><img id="pImgPreviewImg" alt="תצוגה מקדימה של התמונה שבחרתם"><button type="button" id="pImgClear">ביטול הבחירה</button></div>
+          <button type="button" class="icon-btn" id="removeSavedImage" hidden>הסרת התמונה הנוכחית</button>
           <label>כתובת תמונה (לא חובה)<input id="pImg" type="url" inputmode="url" placeholder="https://" dir="ltr"></label>
           <p class="img-note">אם מועלית תמונה וגם מוזן קישור - התמונה שהועלתה תוצג בחנות, והקישור יישמר כגיבוי.</p>
           <label>תיאור (לא חובה)<textarea id="pDesc" rows="2" maxlength="2000"></textarea></label>
           <button class="btn" type="submit" id="prodBtn">הוסף מוצר</button>
+          <button class="btn btn-outline" type="button" id="editCancel" hidden>ביטול העריכה</button>
         </form>
       </div>
     </div>
-    <div class="refresh-row">
-      <h2>הזמנות <span class="live"><span class="live-dot" id="liveDot"></span>עדכון חי</span></h2>
-      <div>
-        <button class="icon-btn" id="refreshBtn" type="button">רענון</button>
-        <button class="logout" id="logoutBtn" type="button">התנתקות</button>
+      <div class="inventory-tools">
+        <label class="inventory-search"><span class="sr-only">חיפוש במלאי</span><input type="search" id="inventorySearch" placeholder="חיפוש לפי שם או קטגוריה"></label>
+        <div class="inventory-filters" aria-label="סינון מלאי" role="group">
+          <button type="button" data-stock-filter="all" aria-pressed="true">הכול</button><button type="button" data-stock-filter="active" aria-pressed="false">במלאי</button><button type="button" data-stock-filter="inactive" aria-pressed="false">חסר במלאי</button>
+          <label class="category-filter"><span class="sr-only">סנן לפי קטגוריה</span><select id="inventoryCategory" aria-label="סנן לפי קטגוריה"><option value="">קטגוריות</option></select></label>
+        </div>
       </div>
+      <details class="card featured-form" id="featuredOptions">
+        <summary>מוצר מובלט באתר</summary>
+        <form id="featuredForm">
+        <label>מוצר שיופיע בראש החנות<select id="featuredProduct" disabled><option value="">ללא מוצר מובלט</option></select></label>
+        <button class="btn btn-outline manager-write" type="submit" id="featuredSave" disabled>שמירת בחירה</button>
+        <p id="featuredResult" class="pane-notice" role="status" hidden></p>
+        </form>
+      </details>
+      <div class="inventory-results"><h3>מוצרים</h3><p id="inventoryCount" role="status"></p><button class="icon-btn" id="inventoryRefresh" type="button">רענון</button></div>
+      <div id="inventoryList"></div>
+      <button class="btn btn-outline" id="moreProducts" type="button" hidden>הצגת מוצרים נוספים</button>
+    </section>
+    <section data-pane="orders" hidden aria-labelledby="ordersTitle">
+      <div class="pane-heading"><div><p>טיפול בחנות</p><h2 id="ordersTitle">הזמנות <span class="live"><span class="live-dot" id="liveDot"></span>עדכון חי</span></h2></div><button class="icon-btn" id="refreshBtn" type="button">רענון</button></div>
+      <div class="order-filters" aria-label="סינון הזמנות" role="group">
+        <button type="button" data-filter="active" aria-pressed="true">פתוחות</button><button type="button" data-filter="history" aria-pressed="false">היסטוריה</button><button type="button" data-filter="all" aria-pressed="false">הכול</button>
+      </div>
+      <div id="orders"></div>
+      <button class="btn btn-outline" id="moreOrders" type="button" hidden>טעינת הזמנות קודמות</button>
+    </section>
+    <section data-pane="managers" hidden aria-labelledby="managersTitle">
+      <div class="pane-heading"><div><p>למנהל הראשי בלבד</p><h2 id="managersTitle">ניהול מנהלים</h2></div><button class="icon-btn" type="button" id="managersRefresh">רענון</button></div>
+      <form class="card manager-form" id="managerForm">
+        <h3>הוספת מנהל</h3>
+        <label>שם <input id="mName" required minlength="2" maxlength="100" autocomplete="off"></label>
+        <label>אימייל <input id="mEmail" type="email" required autocomplete="off" dir="ltr"></label>
+        <label>סיסמה ראשונית <input id="mPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" aria-describedby="passwordHelp"></label>
+        <p class="form-hint" id="passwordHelp">לפחות 12 תווים. מסרו את פרטי הכניסה באופן מאובטח.</p>
+        <button class="btn manager-write" type="submit" id="managerAdd">יצירת חשבון</button>
+      </form>
+      <p id="managersNotice" class="pane-notice" role="status" hidden></p>
+      <div id="managersList"></div>
+    </section>
+    <nav class="parity-nav" aria-label="ניווט ראשי">
+      <button type="button" data-page="dashboard"><span aria-hidden="true" class="nav-glyph" data-glyph="dashboard"></span>לוח בקרה</button>
+      <button type="button" data-page="orders"><span aria-hidden="true" class="nav-glyph" data-glyph="orders"></span>הזמנות</button>
+      <button type="button" data-page="inventory"><span aria-hidden="true" class="nav-glyph" data-glyph="inventory"></span>מלאי</button>
+      <button type="button" data-page="credit"><span aria-hidden="true" class="nav-glyph" data-glyph="credit"></span>בהקפה</button>
+      <button type="button" id="moreNav" aria-expanded="false" aria-controls="navSheet"><span aria-hidden="true" class="nav-glyph" data-glyph="more"></span>עוד</button>
+    </nav>
+    <div id="navSheet" class="nav-sheet" hidden>
+      <button type="button" data-page="connection">חיבור והתראות</button>
+      <button type="button" data-page="managers" id="staffNav" hidden>ניהול מנהלים</button>
     </div>
-    <div id="orders"></div>
-  </div>
+  </main>
 </div>
 <script>
 const API = 'https://haruzim-api.haruzim-probe.workers.dev';
@@ -184,6 +251,7 @@ function acceptSession(data) {
   adminName = data.admin?.name || '';
   latestSession = data;
   publishCreditAuth();
+  syncParityRole();
 }
 async function sessionCall(action, body = {}) {
   try {
@@ -269,34 +337,41 @@ async function loadShabbat() {
     shabbatClosed = !!(data.isShabbat || data.closed || data.blocked);
   } catch { shabbatClosed = false; }
   const s = $('shabbat');
-  if (shabbatClosed) { s.textContent = 'החנות סגורה כרגע (שבת/חג). צפייה אפשרית, עדכון סטטוסים יחזור במוצאי השבת.'; s.classList.add('show'); }
+  if (shabbatClosed) { s.textContent = 'החנות סגורה כרגע (שבת/חג). אפשר לצפות בנתונים; פעולות העדכון יחזרו כשהחנות תיפתח.'; s.classList.add('show'); }
   else s.classList.remove('show');
   publishCreditAuth();
-  $('catBtn').disabled = shabbatClosed; $('prodBtn').disabled = shabbatClosed;
+  $('catBtn').disabled = shabbatClosed || categoryBusy;
+  syncWriteState(); renderOrders();
 }
 
 function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c])); }
 function renderOrders() {
   const box = $('orders');
-  if (!orders.length) { box.innerHTML = '<div class="card empty">אין הזמנות להצגה.</div>'; return; }
-  box.innerHTML = orders.map((o, i) => {
+  const openIds = new Set([...box.querySelectorAll('.order.open')].map(row => row.dataset.orderId));
+  if (!ordersLoaded) return;
+  const shown = orders.map((o,i) => ({ o,i })).filter(({o}) => orderFilter === 'all' || (['delivered','cancelled'].includes(getFulfillment(o)) === (orderFilter === 'history')));
+  $('moreOrders').hidden = !nextOrderCursor;
+  if (!shown.length) { box.innerHTML = '<div class="card empty">אין הזמנות בסינון הזה.' + (nextOrderCursor ? ' אפשר לטעון הזמנות ישנות יותר.' : '') + '</div>'; return; }
+  box.innerHTML = shown.map(({o, i}) => {
     const ful = getFulfillment(o);
     const paid = o.payment && o.payment.status === 'paid';
     const id8 = String(o._id).slice(-8);
     const when = new Date(o.createdAt).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const c = o.customer || {};
     const addr = [c.address && c.address.street, c.address && c.address.apartment, c.address && c.address.city].filter(Boolean).join(', ');
-    const items = (o.items || []).map(it => '<li>' + esc(it.name) + ' × ' + it.quantity + ' ' + (it.unitType === 'weight' ? 'ק״ג' : 'יח׳') + ' · ' + Number(it.total || it.unitPrice * it.quantity || 0).toFixed(2) + '₪</li>').join('');
-    const canPay = o.payment?.provider !== 'credit' && !shabbatClosed && !paid && ful !== 'cancelled';
-    const canShip = !shabbatClosed && ful === 'pending';
-    const canDeliver = !shabbatClosed && ful === 'shipped';
-    const canCancel = !shabbatClosed && ful === 'pending' && !paid;
-    return '<div class="card order" data-i="' + i + '">' +
-      '<div class="order-top"><div><strong>' + esc(c.name || 'לקוח') + '</strong><div class="order-meta">מס׳ ' + id8 + ' · ' + when + '</div></div>' +
+    const items = (o.items || []).map(it => '<li>' + esc(it.name) + ' × ' + esc(it.quantity) + ' ' + (it.unitType === 'weight' ? 'ק״ג' : 'יח׳') + ' · ' + Number(it.total || it.unitPrice * it.quantity || 0).toFixed(2) + '₪</li>').join('');
+    const saving = orderWrites.has(o._id);
+    const canPay = !saving && o.payment?.provider !== 'credit' && !shabbatClosed && !paid && ful !== 'cancelled';
+    const canShip = !saving && !shabbatClosed && ful === 'pending';
+    const canDeliver = !saving && !shabbatClosed && ful === 'shipped';
+    const canCancel = !saving && !shabbatClosed && ful === 'pending' && !paid;
+    const open = openIds.has(String(o._id));
+    return '<div class="card order' + (open ? ' open' : '') + '" data-order-id="' + esc(o._id) + '" data-i="' + i + '">' +
+      '<div class="order-top"><div><strong>' + esc(c.name || 'לקוח') + '</strong><div class="order-meta">מס׳ ' + esc(id8) + ' · ' + when + '</div></div>' +
       '<span class="order-total">' + Number(o.total || 0).toFixed(2) + '₪</span></div>' +
       '<div class="badges"><span class="badge ' + (paid ? 'paid' : '') + '">' + (o.payment?.provider === 'credit' ? 'בהקפה · ' + esc(o.credit?.name || '') : paid ? 'שולם' : 'ממתין לתשלום') + '</span>' +
-      '<span class="badge ' + (ful === 'shipped' || ful === 'delivered' ? 'shipped' : ful === 'cancelled' ? 'cancelled' : '') + '">' + FUL_HE[ful] + '</span></div>' +
-      '<button class="toggle" type="button">פרטים והזמנה ▾</button>' +
+      '<span class="badge ' + (ful === 'shipped' || ful === 'delivered' ? 'shipped' : ful === 'cancelled' ? 'cancelled' : '') + '">' + (FUL_HE[ful] || 'סטטוס לא זמין') + '</span></div>' +
+      '<button class="toggle" type="button" aria-expanded="' + open + '">' + (open ? 'סגור פרטים ▴' : 'פרטי הזמנה ▾') + '</button>' +
       '<div class="details">' +
       '<div class="contact">' + (c.phone ? 'טלפון: <a href="tel:' + esc(c.phone) + '">' + esc(c.phone) + '</a><br>' : '') + (addr ? 'כתובת: ' + esc(addr) + '<br>' : '') + (c.notes ? 'הערה: ' + esc(c.notes) : '') + '</div>' +
       '<ul>' + items + '</ul>' +
@@ -307,41 +382,30 @@ function renderOrders() {
       (canCancel || ful === 'pending' ? '<button class="btn danger" data-act="cancelled" ' + (canCancel ? '' : 'disabled') + '>בטל הזמנה</button>' : '') +
       '</div></div></div>';
   }).join('');
-  box.querySelectorAll('.toggle').forEach(b => b.addEventListener('click', () => { b.parentElement.classList.toggle('open'); b.textContent = b.parentElement.classList.contains('open') ? 'סגור פרטים ▴' : 'פרטים והזמנה ▾'; }));
+  box.querySelectorAll('.toggle').forEach(b => b.addEventListener('click', () => { b.parentElement.classList.toggle('open'); const open = b.parentElement.classList.contains('open'); b.setAttribute('aria-expanded', String(open)); b.textContent = open ? 'סגור פרטים ▴' : 'פרטי הזמנה ▾'; }));
   box.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => updateOrder(b.closest('.order').dataset.i, b.dataset.act, b)));
 }
 
 async function updateOrder(i, act, btn) {
   const o = orders[i];
+  if (!o || shabbatClosed || orderWrites.has(o._id)) return;
+  const version = accountVersion;
   if (act === 'cancelled' && !window.confirm('לבטל את ההזמנה ולהחזיר את המוצרים למלאי?')) return;
   const body = { paymentStatus: act === 'paid' ? 'paid' : (o.payment && o.payment.status) || 'pending', fulfillmentStatus: ['shipped','delivered','cancelled'].includes(act) ? act : getFulfillment(o) };
   if (act === 'delivered' && o.payment?.provider === 'credit') {
     if (!window.creditDeliveryDecision) { showErr('רכיב ההקפה נטען. רעננו ונסו שוב.'); return; }
     const creditDecision = await window.creditDeliveryDecision(o); if (!creditDecision) return; body.creditDecision = creditDecision;
   }
-  btn.disabled = true; btn.textContent = 'שומר…';
+  if (version !== accountVersion || orderWrites.has(o._id)) return;
+  orderWrites.add(o._id); btn.disabled = true; btn.textContent = 'שומר…';
   try {
-    await api('/admin/orders/' + o._id + '/status', { method: 'PATCH', body });
+    const { order } = await api('/admin/orders/' + encodeURIComponent(o._id) + '/status', { method: 'PATCH', body });
+    if (order) orders = orders.map(item => item._id === order._id ? order : item);
     await loadOrders();
+    if (o.payment?.provider === 'credit') window.dispatchEvent(new Event('manager-credit-refresh'));
+    if (currentPane === 'dashboard') loadStats();
   } catch (e) { showErr(e.message); await loadOrders(); }
-}
-
-async function loadOrders() {
-  try {
-    const data = await api('/admin/orders');
-    orders = data.orders || [];
-    if (/^[a-f0-9]{24}$/i.test(pendingOrder || '') && !orders.some(order => order._id === pendingOrder)) {
-      try { const { order } = await api('/admin/orders/' + pendingOrder); if (token && order) orders.unshift(order); } catch { /* list remains available */ }
-    }
-    if (!token) return;
-    renderOrders();
-    if (/^[a-f0-9]{24}$/i.test(pendingOrder || '')) {
-      const index = orders.findIndex(order => order._id === pendingOrder);
-      const selected = index < 0 ? null : $('orders').querySelector(`.order[data-i="${index}"]`);
-      pendingOrder = '';
-      if (selected) { selected.querySelector('.toggle').click(); selected.scrollIntoView({ block: 'center' }); }
-    }
-  } catch (e) { showErr(e.message); }
+  finally { orderWrites.delete(o._id); if (version === accountVersion) renderOrders(); }
 }
 
 async function connectWs() {
@@ -351,11 +415,11 @@ async function connectWs() {
   catch { wsRetry = setTimeout(connectWs, 10000); return; }
   if (ws || !token || ending) return;
   const socket = ws = new WebSocket(API.replace(/^http/, 'ws') + '/realtime', ['bearer', token]);
-  socket.onopen = () => $('liveDot').classList.add('on');
+  socket.onopen = () => { setLiveStatus(true); loadOrders(); };
   socket.onclose = () => {
     if (ws !== socket) return;
     ws = null;
-    $('liveDot').classList.remove('on');
+    setLiveStatus(false);
     if (token && !ending) wsRetry = setTimeout(connectWs, 5000);
   };
   socket.onmessage = (m) => {
@@ -369,7 +433,11 @@ async function connectWs() {
         setTimeout(() => b.classList.remove('show'), 8000);
         try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
         loadOrders();
-      } else if (event === 'orderUpdated') loadOrders();
+      } else if (event === 'orderUpdated') {
+        if (payload?.orderId) orders = orders.map(order => order._id === payload.orderId ? { ...order, ...Object.fromEntries(['status','payment','fulfillment','credit'].filter(key => key in payload).map(key => [key, payload[key]])) } : order);
+        renderOrders(); loadOrders();
+      }
+      if (currentPane === 'dashboard' && ['newOrder','orderUpdated'].includes(event)) loadStats();
     } catch {}
   };
 }
@@ -379,7 +447,10 @@ function showApp() {
   $('loginView').style.display = 'none';
   $('ordersView').style.display = 'block';
   $('who').textContent = adminName;
-  loadShabbat(); loadOrders(); loadCategories(); connectWs();
+  $('logoutBtn').hidden = $('headerLive').hidden = false;
+  document.body.classList.add('has-manager-nav');
+  selectPane(pendingOrder ? 'orders' : 'dashboard');
+  loadShabbat(); loadOrders(); connectWs();
   window.haruzimMobileReady?.(latestSession, api);
 }
 function clearSession() {
@@ -387,9 +458,12 @@ function clearSession() {
   token = ''; adminName = ''; expiresAt = 0; latestSession = undefined;
   clearTimeout(wsRetry);
   if (ws) { const w = ws; ws = null; try { w.close(); } catch {} }
-  $('liveDot').classList.remove('on');
+  setLiveStatus(false);
   $('pushSettings').hidden = true;
   $('prodForm').reset(); $('catForm').reset(); clearPickedImage();
+  categoryBusy = false; $('catBtn').disabled = false; $('catBtn').textContent = 'צור קטגוריה';
+  resetParity();
+  document.body.classList.remove('has-manager-nav'); $('logoutBtn').hidden = $('headerLive').hidden = true;
   orders = []; $('orders').replaceChildren();
   $('ordersView').style.display = 'none'; $('sessionView').style.display = 'none';
   $('loginView').style.display = 'block'; $('who').textContent = '';
@@ -406,17 +480,6 @@ async function logout() {
   } catch (e) { showErr(e.message); }
   finally { ending = false; $('logoutBtn').disabled = false; }
 }
-let categories = [];
-async function loadCategories() {
-  try {
-    const data = await api('/admin/products');
-    categories = data.categories || [];
-    const sel = $('pCat');
-    sel.innerHTML = categories.length
-      ? categories.map(c => '<option value="' + esc(c._id) + '">' + esc(c.name) + '</option>').join('')
-      : '<option value="">אין קטגוריות - צרו קטגוריה קודם</option>';
-  } catch (e) { showErr(e.message); }
-}
 function showOk(msg) { const e = $('addOk'); e.textContent = msg; e.style.display = 'block'; setTimeout(() => { e.style.display = 'none'; }, 6000); }
 function validateProductForm(v) {
   if (v.name.length < 2 || v.name.length > 160) return 'יש להזין שם מוצר באורך 2–160 תווים.';
@@ -430,22 +493,25 @@ function validateProductForm(v) {
 }
 
 $('addToggle').addEventListener('click', () => {
-  const b = $('addBody'); const open = b.style.display !== 'none';
-  b.style.display = open ? 'none' : 'block';
-  $('addToggle').textContent = open ? '＋ הוספת מוצר או קטגוריה ▾' : 'סגור טופס הוספה ▴';
+  const open = $('productEditor').hidden;
+  setProductEditorVisible(open);
+  if (open) $('productEditor').scrollIntoView({ block: 'start' });
 });
+let categoryBusy = false;
 $('catForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (categoryBusy || shabbatClosed) return;
+  const version = accountVersion;
   const name = $('catName').value.trim();
   if (name.length < 2 || name.length > 80) { showErr('שם הקטגוריה חייב להכיל 2–80 תווים.'); return; }
-  const btn = $('catBtn'); btn.disabled = true; btn.textContent = 'יוצר…';
+  const btn = $('catBtn'); categoryBusy = btn.disabled = true; btn.textContent = 'יוצר…';
   try {
     await api('/admin/catalog/categories', { method: 'POST', body: { name } });
     $('catName').value = '';
     showOk('הקטגוריה "' + name + '" נוצרה בהצלחה.');
-    await loadCategories();
-  } catch (e2) { showErr(e2.message); }
-  btn.disabled = shabbatClosed; btn.textContent = 'צור קטגוריה';
+    await loadInventory();
+  } catch (e2) { if (version === accountVersion) showErr(e2.message); }
+  finally { if (version === accountVersion) { categoryBusy = false; btn.disabled = shabbatClosed; btn.textContent = 'צור קטגוריה'; } }
 });
 let pendingImage = null;
 const IMAGE_ACCEPT = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
@@ -486,50 +552,24 @@ function readAndShrinkImage(file) {
     reader.readAsDataURL(file);
   });
 }
-function clearPickedImage() { pendingImage = null; $('pImgPreview').style.display = 'none'; $('pImgPreviewImg').removeAttribute('src'); }
+let imageRead = 0;
+function clearPickedImage() { imageRead++; imageProcessing = false; pendingImage = null; $('pImgPreview').style.display = 'none'; $('pImgPreviewImg').removeAttribute('src'); }
 $('pImgFile').addEventListener('change', async (e) => {
   const file = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!file) return;
+  const context = editorVersion, pick = ++imageRead;
+  imageProcessing = true; syncWriteState();
   try {
-    pendingImage = await readAndShrinkImage(file);
+    const image = await readAndShrinkImage(file);
+    if (context !== editorVersion || pick !== imageRead) return;
+    pendingImage = image;
     $('pImgPreviewImg').src = pendingImage.dataUrl;
     $('pImgPreview').style.display = 'flex';
-  } catch (err) { showErr(err.message); }
+  } catch (err) { if (context === editorVersion && pick === imageRead) showErr(err.message); }
+  finally { if (context === editorVersion && pick === imageRead) { imageProcessing = false; syncWriteState(); } }
 });
-$('pImgClear').addEventListener('click', clearPickedImage);
-
-$('prodForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const v = {
-    name: $('pName').value.trim(),
-    category: $('pCat').value,
-    price: Number($('pPrice').value),
-    stockQuantity: $('pStock').value === '' ? null : Number($('pStock').value),
-    unitType: $('pUnit').value,
-    promotionPrice: $('pPromo').value === '' ? null : Number($('pPromo').value),
-    imageUrl: $('pImg').value.trim(),
-    description: $('pDesc').value.trim()
-  };
-  const invalid = validateProductForm(v);
-  if (invalid) { showErr(invalid); return; }
-  const btn = $('prodBtn'); btn.disabled = true; btn.textContent = 'מוסיף…';
-  try {
-    let imageId = null;
-    if (pendingImage) {
-      btn.textContent = 'מעלה תמונה…';
-      const up = await api('/admin/images', { method: 'POST', body: { data: pendingImage.base64, contentType: pendingImage.contentType } });
-      imageId = up.imageId || null;
-      btn.textContent = 'מוסיף…';
-    }
-    const body = imageId ? Object.assign({}, v, { imageId: imageId }) : v;
-    const data = await api('/admin/products', { method: 'POST', body: body });
-    $('prodForm').reset();
-    clearPickedImage();
-    showOk('המוצר "' + v.name + '" נוסף לחנות.');
-  } catch (e2) { showErr(e2.message); }
-  btn.disabled = shabbatClosed; btn.textContent = 'הוסף מוצר';
-});
+$('pImgClear').addEventListener('click', () => { clearPickedImage(); syncWriteState(); });
 
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -552,7 +592,7 @@ $('sessionRetry').addEventListener('click', restoreSession);
 window.haruzimCanReload = () => !ending && !activeWrites && !refreshInFlight && !$('loginBtn').disabled
   && !$('pushEnable').disabled && !$('pImgFile').files.length
   && !['email', 'password', 'catName', 'pName', 'pPrice', 'pPromo', 'pStock', 'pImg', 'pDesc'].some(id => $(id).value.trim())
-  && !$('orders').querySelector('.open') && !$('ordersView').classList.contains('credit-open');
+  && !parityHasDraft() && !$('orders').querySelector('.open') && currentPane !== 'credit';
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ({ data }) => {
   if (data?.type !== 'haruzim-open-order' || !/^[a-f0-9]{24}$/i.test(data.orderId || '')) return;
   pendingOrder = data.orderId;
@@ -564,6 +604,7 @@ setInterval(() => {
 }, 60_000);
 window.addEventListener('DOMContentLoaded', restoreSession, { once: true });
 </script>
+<script src="/manager/parity.js"></script>
 <script type="module" src="/manager/mobile.js"></script>
 <script type="module" src="/manager/credit-assets/credit.js"></script>
 <footer class="il-footer" aria-label="זכויות וקרדיט לפיתוח">

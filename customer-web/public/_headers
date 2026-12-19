@@ -15,3 +15,7 @@
   Cache-Control: no-store
 /manager/credit-assets/*
   Cache-Control: no-cache, must-revalidate
+/manager/parity.js
+  Cache-Control: no-cache, must-revalidate
+/manager/parity.css
+  Cache-Control: no-cache, must-revalidate

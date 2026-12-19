@@ -40,6 +40,8 @@ try {
   await page.routeWebSocket('wss://haruzim-api.haruzim-probe.workers.dev/**', () => {});
   await page.goto(`${origin}/manager/?android=1`);
   await page.getByText('מנהל בדיקה', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'עוד', exact: true }).click();
+  await page.getByRole('button', { name: 'חיבור והתראות', exact: true }).click();
   await page.getByRole('button', { name: 'שליחת התראת בדיקה' }).click();
   await page.getByText('התראת בדיקה נשלחה. בדקו שהיא מופיעה בטלפון.').waitFor();
   assert.equal(lastPush, 'called');
