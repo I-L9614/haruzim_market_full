@@ -85,6 +85,7 @@ try {
   await button('שמירת שינויים').click();
   await expect(product('שקדים טבעיים')).toContainText('כמות: 15.5');
   await button('עריכת מוצר: שקדים טבעיים',product('שקדים טבעיים')).click();
+  await page.locator('#pPromoMode').selectOption('flat');
   await page.locator('#pPromo').fill('49');
   await page.locator('#pImgFile').setInputFiles({ name:'product.png', mimeType:'image/png', buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD9sAAAAASUVORK5CYII=', 'base64') });
   await expect(page.locator('#pImgPreview')).toBeVisible();

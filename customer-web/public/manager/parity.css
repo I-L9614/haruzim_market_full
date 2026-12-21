@@ -228,3 +228,7 @@ input::placeholder,textarea::placeholder { color:#a1b5a8; opacity:1; }
 @media (max-width: 350px) {
   .manager-footer { width: calc(100% - 24px); }
 }
+
+.offer-editor { min-inline-size: 0; margin: .85rem 0; padding: .8rem; border: 1px solid var(--line, #424d66); border-radius: 12px; }
+.offer-editor legend { padding-inline: .4rem; font-weight: 800; }
+.offer-editor [hidden], #prodForm.quick-product .offer-editor { display: none !important; }

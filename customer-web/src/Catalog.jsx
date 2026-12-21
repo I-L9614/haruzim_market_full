@@ -1,3 +1,4 @@
+import { offerLabel } from '../../shared/bundle-pricing.mjs';
 import { useState } from 'react';
 import { Search, X, ChevronDown } from 'lucide-react';
 
@@ -93,12 +94,13 @@ export default function Catalog({
           const quantity = quantities[productId] ?? '1';
           const displayPrice = product.promotion?.price ?? product.price;
           const chip = stockChipFor(product, isWeightProduct);
+          const offer = offerLabel(product);
 
           return (
             <article key={product._id} className="product-card">
               <button type="button" className="product-image product-image-btn" onClick={() => onSelectProduct(product)} aria-label={`פרטים נוספים על ${product.name}`}>
                 {product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <span aria-hidden="true">{product.name?.slice(0, 2) || 'מ'}</span>}
-                {product.promotion && <span className="promo img-promo">מבצע</span>}
+                {product.promotion?.price != null && <span className="promo img-promo">מבצע</span>}
                 <span className="unit-tag">{isWeightProduct ? 'לק״ג' : 'ליחידה'}</span>
               </button>
               <div className="product-meta">
@@ -106,8 +108,9 @@ export default function Catalog({
                 <p className="product-desc">{product.description}</p>
                 <div className="price-row">
                   <strong>{formatPrice(displayPrice)}₪ <small>{isWeightProduct ? '/ ק״ג' : '/ יח׳'}</small></strong>
-                  {product.promotion && <span className="price-old">{formatPrice(product.price)}₪</span>}
+                  {product.promotion?.price != null && <span className="price-old">{formatPrice(product.price)}₪</span>}
                 </div>
+                {offer && <span className="promo bundle-offer">{offer}</span>}
                 <span className={chip.low ? 'stock-chip low' : 'stock-chip'}>{chip.label}</span>
                 <div className="buy-row">
                   <div className="qty-stepper" role="group" aria-label={`בחירת כמות עבור ${product.name}`}>

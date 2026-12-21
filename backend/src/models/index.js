@@ -35,7 +35,8 @@ const productSchema = new mongoose.Schema({
   unitLabel: { type: String, default: 'יחידה' },
   stockQuantity: { type: Number, default: null, min: 0 },
   active: { type: Boolean, default: true },
-  promotion: { label: String, price: Number }
+  promotion: { label: String, price: Number },
+  bundlePromotion: { type: new mongoose.Schema({ unitType: { type: String, enum: ['units', 'weight'] }, quantity: Number, price: Number }, { _id: false }), default: undefined }
 }, { timestamps: true });
 productSchema.index({ name: 'text', description: 'text' });
 
@@ -46,6 +47,7 @@ const orderItemSchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 0.001 },
   unitPrice: { type: Number, required: true, min: 0 },
   total: { type: Number, required: true, min: 0 },
+  bundleApplied: { type: new mongoose.Schema({ quantity: Number, price: Number, bundles: Number }, { _id: false }), default: undefined },
   // Exact physical quantity reserved, independent of availability toggle.
   // Absent only on historical orders created before flag-only ordering.
   stockDeducted: { type: Number, min: 0 }

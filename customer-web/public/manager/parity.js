@@ -85,7 +85,7 @@ function resetParity() {
   syncParityRole(); syncWriteState(); closeNav();
 }
 function parityHasDraft() {
-  return !!(editProduct || pendingImage || imageProcessing || productBusy || managerBusy || featureDraft || $('catName').value || ['mName','mEmail','mPassword'].some(id => $(id).value) || $('creditWidget').querySelector('.credit-dialog') || [...$('creditWidget').querySelectorAll('form input, .credit-detail input')].some(input => input.value));
+  return !!($('pPromoMode').value !== 'none' || editProduct || pendingImage || imageProcessing || productBusy || managerBusy || featureDraft || $('catName').value || ['mName','mEmail','mPassword'].some(id => $(id).value) || $('creditWidget').querySelector('.credit-dialog') || [...$('creditWidget').querySelectorAll('form input, .credit-detail input')].some(input => input.value));
 }
 function syncWriteState() {
   $('addToggle').disabled = $('productEditor').hidden && shabbatClosed;
@@ -230,7 +230,7 @@ function renderInventory() {
       <div class="no-product-photo"><span class="nav-glyph" data-glyph="camera" aria-hidden="true"></span><span>ללא תמונה</span></div>
       <span class="badge ${active ? 'paid' : 'cancelled'}">${active ? 'יש במלאי' : 'חסר במלאי'}</span></div>
       <div class="product-info"><h3>${esc(p.name)}</h3><p>${esc(p.category?.name || '')} · ${p.unitType === 'weight' ? 'ק״ג' : 'יחידה'}</p>
-      <div class="product-details"><strong><bdi>${amount(p.price)}</bdi></strong><span>כמות: ${p.stockQuantity == null ? 'לא צוינה' : esc(p.stockQuantity)}</span>${p.promotion?.price == null ? '' : `<span class="product-promo">מבצע: <bdi>${amount(p.promotion.price)}</bdi></span>`}</div></div>
+      <div class="product-details"><strong><bdi>${amount(p.price)}</bdi></strong><span>כמות: ${p.stockQuantity == null ? 'לא צוינה' : esc(p.stockQuantity)}</span>${p.bundlePromotion ? `<span class="product-promo">${esc(p.bundlePromotion.quantity)} ${p.unitType === 'weight' ? 'ק״ג' : 'יח׳'} ב־<bdi>${amount(p.bundlePromotion.price)}</bdi></span>` : p.promotion?.price == null ? '' : `<span class="product-promo">מבצע: <bdi>${amount(p.promotion.price)}</bdi></span>`}</div></div>
       <div class="product-actions"><button type="button" data-edit aria-label="עריכת מוצר: ${esc(p.name)}">עריכה</button><button type="button" data-quick aria-label="מחיר וכמות: ${esc(p.name)}">מחיר וכמות</button></div>
       <details class="product-more" ${openActions.has(idOf(p)) ? 'open' : ''}><summary>פעולות מלאי</summary><div><button type="button" class="icon-btn" data-availability>${active ? 'סימון כחסר' : 'החזרה למלאי'}</button>${active ? '<button type="button" class="icon-btn danger-text" data-remove>הסרה מהחנות</button>' : ''}</div></details></article>`;
   }).join('') : '<p class="card empty">לא נמצאו מוצרים.</p>';
@@ -314,10 +314,29 @@ function setProductEditorVisible(open) {
   $('addToggle').textContent = open ? 'סגירה' : '＋ הוספה';
   $('addToggle').disabled = !open && shabbatClosed;
 }
+function syncProductOffer() {
+  const isWeight = $('pUnit').value === 'weight';
+  const quick = $('prodForm').classList.contains('quick-product');
+  const flat = !quick && $('pPromoMode').value === 'flat';
+  const bundle = !quick && $('pPromoMode').value === 'bundle';
+  $('flatOption').textContent = isWeight ? 'מחיר מוזל לק״ג' : 'מחיר מוזל ליחידה';
+  $('bundleOption').textContent = isWeight ? 'מבצע לפי משקל' : 'מבצע לפי כמות';
+  $('pBundleMeasure').textContent = isWeight ? 'משקל למבצע (ק״ג)' : 'מספר יחידות במבצע';
+  $('pBundleQty').min = isWeight ? '0.001' : '2';
+  $('pBundleQty').step = isWeight ? '0.001' : '1';
+  $('pFlatFields').hidden = !flat;
+  $('pBundleFields').hidden = $('pBundleHelp').hidden = !bundle;
+  for (const [id, enabled] of [['pPromo', flat], ['pBundleQty', bundle], ['pBundlePrice', bundle]]) {
+    $(id).disabled = !enabled;
+    $(id).required = enabled;
+  }
+}
+$('pPromoMode').addEventListener('change', syncProductOffer);
+$('pUnit').addEventListener('change', () => { $('pBundleQty').value = ''; syncProductOffer(); });
 function resetProductEditor() {
   editorVersion++;
   editProduct = null; imageRemoved = false; imageProcessing = false;
-  $('prodForm').reset(); $('prodForm').classList.remove('quick-product'); clearPickedImage();
+  $('prodForm').reset(); $('prodForm').classList.remove('quick-product'); clearPickedImage(); syncProductOffer();
   $('productFormTitle').textContent = 'מוצר חדש'; $('prodBtn').textContent = 'הוסף מוצר';
   $('editCancel').hidden = $('removeSavedImage').hidden = true;
   $('removeSavedImage').textContent = 'הסרת התמונה הנוכחית';
@@ -325,13 +344,16 @@ function resetProductEditor() {
 }
 function openEdit(product, quick = false) {
   if (productBusy) return;
-  if ((editProduct || pendingImage || ['pName','pPrice','pPromo','pStock','pImg','pDesc'].some(id => $(id).value.trim())) && !window.confirm('לעבור למוצר אחר בלי לשמור את הטופס הפתוח?')) return;
+  if ((editProduct || pendingImage || $('pPromoMode').value !== 'none' || ['pName','pPrice','pPromo','pBundleQty','pBundlePrice','pStock','pImg','pDesc'].some(id => $(id).value.trim())) && !window.confirm('לעבור למוצר אחר בלי לשמור את הטופס הפתוח?')) return;
   resetProductEditor(); editProduct = product;
   const form = payloadFor(product);
   for (const [id, key] of Object.entries({pName:'name',pDesc:'description',pCat:'category',pPrice:'price',pPromo:'promotionPrice',pUnit:'unitType',pStock:'stockQuantity',pImg:'imageUrl'})) $(id).value = form[key] ?? '';
   $('pActive').checked = form.active;
+  $('pPromoMode').value = product.bundlePromotion ? 'bundle' : form.promotionPrice != null ? 'flat' : 'none';
+  $('pBundleQty').value = product.bundlePromotion?.quantity ?? '';
+  $('pBundlePrice').value = product.bundlePromotion?.price ?? '';
   $('productFormTitle').textContent = (quick ? 'מחיר וכמות: ' : 'עריכה: ') + product.name;
-  $('prodForm').classList.toggle('quick-product', quick);
+  $('prodForm').classList.toggle('quick-product', quick); syncProductOffer();
   $('prodBtn').textContent = 'שמירת שינויים'; setProductEditorVisible(true);
   $('editCancel').hidden = false; $('addToggle').hidden = $('catForm').hidden = $('catForm').nextElementSibling.hidden = true;
   $('removeSavedImage').hidden = !product.imageId;
@@ -373,9 +395,12 @@ $('prodForm').addEventListener('submit', async event => {
   if (shabbatClosed || productBusy || imageProcessing) return;
   const version = accountVersion;
   const editing = editProduct;
+  const quick = $('prodForm').classList.contains('quick-product');
+  const promoMode = $('pPromoMode').value;
   const payload = { name: $('pName').value.trim(), category: $('pCat').value, price: Number($('pPrice').value),
     stockQuantity: $('pStock').value === '' ? null : Number($('pStock').value),
-    unitType: $('pUnit').value, promotionPrice: $('pPromo').value === '' ? null : Number($('pPromo').value),
+    unitType: $('pUnit').value, promotionPrice: quick ? editing.promotion?.price ?? null : promoMode === 'flat' ? Number($('pPromo').value) : null,
+    ...(!quick ? { bundlePromotion: promoMode === 'bundle' ? { unitType: $('pUnit').value, quantity: $('pBundleQty').value, price: $('pBundlePrice').value } : null } : {}),
     imageUrl: $('pImg').value.trim(), description: $('pDesc').value.trim(), active: $('pActive').checked };
   const invalid = validateProductForm(payload);
   if (invalid) { reportNotice('inventoryNotice', invalid, true); return; }

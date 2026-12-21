@@ -23,13 +23,14 @@ async function reorderCustomerOrder(req, res, next) {
     const order = await Order.findOne({ _id: req.params.id, user: req.customerUser._id }).lean();
     if (!order) return res.status(404).json({ error: 'ORDER_NOT_FOUND', message: 'ההזמנה לא נמצאה בחשבון.' });
 
-    const validation = await validateCartStock(order.items.map((item) => ({ productId: item.product, quantity: item.quantity })));
+    const validation = await validateCartStock(order.items.map((item) => ({ productId: String(item.product), quantity: item.quantity })));
     const available = validation.validItems.map((item) => ({
       productId: String(item.productId),
       name: item.name,
       quantity: item.quantity,
       unitType: item.unitType || 'units',
       price: item.unitPrice,
+      bundlePromotion: item.bundlePromotion,
       stockQuantity: item.stockQuantity
     }));
     return res.json({

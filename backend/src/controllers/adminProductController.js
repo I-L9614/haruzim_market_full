@@ -1,7 +1,8 @@
+const { validateBundle, productUpdate } = require('../../../shared/bundle-pricing.mjs');
 const mongoose = require('mongoose');
 const { Category, Product } = require('../models');
 
-function validateProductInput(body) {
+function validateProductInput(body, previousBundle) {
   const name = String(body?.name || '').trim();
   const category = String(body?.category || '');
   const price = Number(body?.price);
@@ -28,6 +29,10 @@ function validateProductInput(body) {
     return { error: 'כתובת התמונה חייבת להתחיל ב-http:// או https://.' };
   }
 
+  const requestedBundle = body?.bundlePromotion;
+  const bundle = validateBundle(requestedBundle === undefined ? previousBundle : requestedBundle, unitType, price, promotionPrice);
+  if (bundle.error) return { error: bundle.error };
+
   return {
     value: {
       name,
@@ -35,6 +40,7 @@ function validateProductInput(body) {
       imageUrl,
       category,
       price,
+      ...(requestedBundle !== undefined ? { bundlePromotion: bundle.value } : {}),
       promotion: promotionPrice === null ? undefined : { label: 'מבצע', price: promotionPrice },
       unitType,
       unitLabel: unitType === 'weight' ? 'ק״ג' : 'יחידה',
@@ -73,17 +79,18 @@ async function updateProduct(req, res, next) {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'INVALID_PRODUCT_ID', message: 'מזהה המוצר אינו תקין.' });
     }
-    const validated = validateProductInput(req.body);
+    const previous = await Product.findById(req.params.id).select('bundlePromotion updatedAt').lean();
+    if (!previous) return res.status(404).json({ error: 'PRODUCT_NOT_FOUND', message: 'המוצר לא נמצא.' });
+    const validated = validateProductInput(req.body, previous.bundlePromotion);
     if (validated.error) return res.status(400).json({ error: 'INVALID_PRODUCT', message: validated.error });
     const categoryExists = await Category.exists({ _id: validated.value.category, active: true });
     if (!categoryExists) return res.status(400).json({ error: 'INVALID_CATEGORY', message: 'הקטגוריה אינה קיימת או אינה פעילה.' });
-    const update = { $set: validated.value };
-    if (validated.value.promotion === undefined) update.$unset = { promotion: 1 };
-    const product = await Product.findByIdAndUpdate(req.params.id, update, {
+    const update = productUpdate(validated.value);
+    const product = await Product.findOneAndUpdate({ _id: previous._id, updatedAt: previous.updatedAt ?? null }, update, {
       new: true,
       runValidators: true
     }).populate('category', 'name slug');
-    if (!product) return res.status(404).json({ error: 'PRODUCT_NOT_FOUND', message: 'המוצר לא נמצא.' });
+    if (!product) return res.status(409).json({ error: 'PRODUCT_CHANGED', message: 'המוצר השתנה. יש לרענן את הרשימה לפני שמירה חוזרת.' });
     return res.json({ product });
   } catch (error) {
     return next(error);

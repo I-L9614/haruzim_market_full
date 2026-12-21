@@ -1,3 +1,4 @@
+import { offerLabel, priceCart, priceLine, validOrderQuantity, PRICE_REVIEW_MESSAGE } from '../../shared/bundle-pricing.mjs';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Phone, ShoppingCart, RefreshCw, UserRound, LogOut, Sparkles, WifiOff, MapPin, Truck } from 'lucide-react';
 import Catalog from './Catalog';
@@ -33,6 +34,14 @@ const defaultCustomer = {
 function App() {
   // Hide the floating shortcut while the footer is in view, so contact/rights stay clear.
   const [footerVisible, setFooterVisible] = useState(false);
+  const [cartVisible, setCartVisible] = useState(false);
+  const [cartElement, setCartElement] = useState(null);
+  useEffect(() => {
+    if (!cartElement || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => setCartVisible(entry.isIntersecting), { rootMargin: '0px 0px -64px 0px' });
+    observer.observe(cartElement);
+    return () => observer.disconnect();
+  }, [cartElement]);
   useEffect(() => {
     const footer = document.querySelector('.il-footer');
     if (!footer || typeof IntersectionObserver === 'undefined') return;
@@ -200,19 +209,18 @@ function App() {
   };
 
   const cartTotal = useMemo(
-    () => cart.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0),
+    () => priceCart(cart) / 100,
     [cart]
   );
 
   const addToCart = (product, requestedQuantity = 1) => {
     const quantity = Number(requestedQuantity);
-    const isWeightProduct = product.unitType === 'weight';
-    if (isShabbatBlocked || !Number.isFinite(quantity) || quantity <= 0 || (!isWeightProduct && !Number.isInteger(quantity))) return;
+    if (isShabbatBlocked || submitInFlight.current || !validOrderQuantity(quantity, product.unitType)) return;
     if (product.active === false) return;
     setCart((prev) => {
       const existing = prev.find((item) => item.productId === String(product._id));
       if (existing) {
-        const nextQuantity = existing.quantity + quantity;
+        const nextQuantity = Math.min(1000, Math.round((existing.quantity + quantity) * 1000) / 1000);
         return prev.map((item) => item.productId === String(product._id)
           ? { ...item, quantity: nextQuantity }
           : item);
@@ -223,6 +231,7 @@ function App() {
         name: product.name,
         quantity,
         price: product.promotion?.price ?? product.price,
+        bundlePromotion: product.bundlePromotion,
         stockQuantity: product.stockQuantity,
         unitType: product.unitType || 'units',
         category: product.category
@@ -231,21 +240,22 @@ function App() {
   };
 
   const updateQuantity = (productId, requestedQuantity) => {
+    if (submitInFlight.current) return;
     setCart((prev) => prev.map((item) => {
       if (item.productId !== productId) return item;
       const parsedQuantity = Number(requestedQuantity);
       if (!Number.isFinite(parsedQuantity)) return item;
-      const minimum = item.unitType === 'weight' ? 0.01 : 1;
-      const normalizedQuantity = item.unitType === 'weight' ? Math.max(minimum, parsedQuantity) : Math.max(minimum, Math.round(parsedQuantity));
-      return { ...item, quantity: normalizedQuantity };
+      const normalizedQuantity = item.unitType === 'weight' ? Math.round(parsedQuantity * 1000) / 1000 : Math.round(parsedQuantity);
+      return validOrderQuantity(normalizedQuantity, item.unitType) ? { ...item, quantity: normalizedQuantity } : item;
     }));
   };
 
   const removeFromCart = (productId) => {
+    if (submitInFlight.current) return;
     setCart((prev) => prev.filter((item) => item.productId !== productId));
   };
 
-  const validateCart = async () => {
+  const validateCart = async (forceReview = false) => {
     if (!cart.length) {
       setCheckoutResult({ ok: false, message: 'העגלה ריקה. יש להוסיף מוצרים לפני שליחת ההזמנה.' });
       return false;
@@ -264,10 +274,6 @@ function App() {
       });
 
       const data = await parseJson(response);
-      if (!response.ok) {
-        setCheckoutResult({ ok: false, message: apiErrorMessage(response, data, 'לא ניתן לבדוק מלאי כרגע. נסו שוב.') });
-        return false;
-      }
       if (data?.stock_issue) {
         setStockIssue({
           missingItems: data.missingItems || [],
@@ -277,7 +283,31 @@ function App() {
         return false;
       }
 
+      if (!response.ok) {
+        setCheckoutResult({ ok: false, message: apiErrorMessage(response, data, 'לא ניתן לבדוק מלאי כרגע. נסו שוב.') });
+        return false;
+      }
       setStockIssue(null);
+      const quote = data?.validItems;
+      if (!Array.isArray(quote) || quote.length !== cart.length || quote.some((line) => !Number.isSafeInteger(line.totalCents))) {
+        setCheckoutResult({ ok: false, message: 'לא ניתן לאמת את מחיר העגלה כרגע. נסו שוב אחרי רענון העמוד.' });
+        return false;
+      }
+      const currentById = new Map(quote.map((item) => [String(item.productId), item]));
+      const priceChanged = cart.some((item) => {
+        const current = currentById.get(item.productId);
+        const shown = priceLine(item, item.quantity);
+        return !current || current.unitType !== item.unitType || current.unitPrice !== shown.unitPrice || current.totalCents !== shown.totalCents
+          || offerLabel(item) !== offerLabel({ ...item, price: current.unitPrice, bundlePromotion: current.bundlePromotion, unitType: current.unitType });
+      });
+      if (forceReview || priceChanged) {
+        setCart((previous) => previous.map((item) => {
+          const current = currentById.get(item.productId);
+          return current ? { ...item, price: current.unitPrice, bundlePromotion: current.bundlePromotion, unitType: current.unitType, stockQuantity: current.stockQuantity } : item;
+        }));
+        setCheckoutResult({ ok: false, message: PRICE_REVIEW_MESSAGE });
+        return false;
+      }
       return true;
     } catch (error) {
       console.error(error);
@@ -319,6 +349,7 @@ function App() {
         headers: { 'Content-Type': 'application/json', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
         body: JSON.stringify({
           customer,
+          expectedTotalCents: priceCart(cart),
           ...(options.paymentMethod === 'credit' ? { paymentMethod: 'credit', creditCredentials: options.creditCredentials } : {}),
           items: cart.map((item) => ({ productId: item.productId, quantity: item.quantity }))
         })
@@ -326,6 +357,7 @@ function App() {
 
       const data = await parseJson(response);
       if (!response.ok) {
+        if (data?.error === 'PRICE_REVIEW') { await validateCart(true); return; }
         if (data?.stock_issue) setStockIssue({
           missingItems: data.missingItems || [],
           validItems: data.validItems || [],
@@ -446,8 +478,9 @@ function App() {
             <p>{featuredProduct.description || 'המוצר שהחנות בחרה להציג במיוחד בשבילכם.'}</p>
             <div className="featured-price-row">
               <span className="featured-price">{Number(featuredProduct.promotion?.price ?? featuredProduct.price).toFixed(2)}₪ <small>{featuredProduct.unitType === 'weight' ? 'לק״ג' : 'ליחידה'}</small></span>
-              {featuredProduct.promotion && <span className="price-old">{Number(featuredProduct.price).toFixed(2)}₪</span>}
-              {featuredProduct.promotion && <span className="promo">מבצע</span>}
+              {featuredProduct.promotion?.price != null && <span className="price-old">{Number(featuredProduct.price).toFixed(2)}₪</span>}
+              {featuredProduct.promotion?.price != null && <span className="promo">מבצע</span>}
+              {offerLabel(featuredProduct) && <span className="promo bundle-offer">{offerLabel(featuredProduct)}</span>}
             </div>
             <div className="buy-row">
               <div className="qty-stepper" role="group" aria-label="בחירת כמות">
@@ -507,8 +540,10 @@ function App() {
         )}
 
         <Cart
+          panelRef={setCartElement}
           cart={cart}
           stockIssue={stockIssue}
+          priceReview={checkoutResult?.message === PRICE_REVIEW_MESSAGE ? PRICE_REVIEW_MESSAGE : null}
           onChangeQuantity={updateQuantity}
           onRemove={removeFromCart}
           onCheckout={handleSubmitOrder}
@@ -562,8 +597,8 @@ function App() {
   <div className="il-footer__links"><a className="il-footer__privacy" href="/privacy.html">מדיניות פרטיות</a><div className="il-footer__brand"><img src="/itamar-levi-symbol.svg" alt="" width="43" height="48" /><div><small>פיתוח האתר</small><strong>איתמר לוי</strong></div></div><span className="il-footer__dot" aria-hidden="true"></span><a className="il-footer__phone" href="tel:+972559479614" aria-label="התקשרות למפתח, איתמר לוי, 055-947-9614">055-947-9614</a></div>
 
 </footer>
-      <button hidden={footerVisible} className="cart-fab" type="button" onClick={() => document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
-        🛒 לעגלה · {cartTotal.toFixed(2)}₪
+      <button hidden={footerVisible || cartVisible} className="cart-fab" type="button" onClick={() => document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
+        <ShoppingCart size={18} aria-hidden="true" /> לעגלה · {cartTotal.toFixed(2)}₪
       </button>
 
       {selectedProduct && (
@@ -572,11 +607,12 @@ function App() {
             <h3>{selectedProduct.name}</h3>
             <p>{selectedProduct.description}</p>
             <div className="modal-meta">
-              <span>{selectedProduct.promotion?.price ?? selectedProduct.price}₪</span>
+              <span>{Number(selectedProduct.promotion?.price ?? selectedProduct.price).toFixed(2)}₪ {selectedProduct.unitType === 'weight' ? 'לק״ג' : 'ליחידה'}</span>
               <span>{selectedProduct.active === false ? 'חסר במלאי' : 'זמין להזמנה'}</span>
             </div>
-            <label className="catalog-quantity-control"><span>{selectedProduct.unitType === 'weight' ? 'כמות בק״ג' : 'כמות ביחידות'}</span><input type="number" min={selectedProduct.unitType === 'weight' ? '0.01' : '1'} step={selectedProduct.unitType === 'weight' ? '0.01' : '1'} value={selectedProductQuantity} onChange={(event) => setSelectedProductQuantity(event.target.value)} /></label>
-            <button className="primary-btn full" type="button" disabled={isShabbatBlocked || selectedProduct.active === false} onClick={() => { addToCart(selectedProduct, selectedProductQuantity); setSelectedProduct(null); }}>
+            {offerLabel(selectedProduct) && <p><span className="promo bundle-offer">{offerLabel(selectedProduct)}</span></p>}
+            <label className="catalog-quantity-control"><span>{selectedProduct.unitType === 'weight' ? 'כמות בק״ג' : 'כמות ביחידות'}</span><input type="number" min={selectedProduct.unitType === 'weight' ? '0.001' : '1'} step={selectedProduct.unitType === 'weight' ? '0.001' : '1'} value={selectedProductQuantity} max="1000" onChange={(event) => setSelectedProductQuantity(event.target.value)} /></label>
+            <button className="primary-btn full" type="button" disabled={isShabbatBlocked || selectedProduct.active === false || !validOrderQuantity(selectedProductQuantity, selectedProduct.unitType)} onClick={() => { addToCart(selectedProduct, selectedProductQuantity); setSelectedProduct(null); }}>
               הוסף לעגלה
             </button>
           </div>

@@ -1,3 +1,4 @@
+import { offerLabel, validateBundle } from '../../shared/bundle-pricing.mjs';
 import React, { useEffect, useMemo, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { connectRealtime } from './realtime-client';
@@ -75,7 +76,7 @@ function App() {
   const [managerBusy, setManagerBusy] = useState(false);
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
-  const [productForm, setProductForm] = useState({ name: '', description: '', category: '', price: '', promotionPrice: '', unitType: 'units', stockQuantity: '', imageUrl: '', imageId: null, active: true });
+  const [productForm, setProductForm] = useState({ name: '', description: '', category: '', price: '', promotionPrice: '', promoMode: 'none', bundleQuantity: '', bundlePrice: '', unitType: 'units', stockQuantity: '', imageUrl: '', imageId: null, active: true });
   const [imageFile, setImageFile] = useState(null);
   const [removeUploadedImage, setRemoveUploadedImage] = useState(false);
   const [inventoryQuery, setInventoryQuery] = useState('');
@@ -382,7 +383,7 @@ function App() {
 
   const openNewProduct = () => {
     setEditingProductId(null);
-    setProductForm({ name: '', description: '', category: categories[0]?._id || '', price: '', promotionPrice: '', unitType: 'units', stockQuantity: '', imageUrl: '', imageId: null, active: true });
+    setProductForm({ name: '', description: '', category: categories[0]?._id || '', price: '', promotionPrice: '', promoMode: 'none', bundleQuantity: '', bundlePrice: '', unitType: 'units', stockQuantity: '', imageUrl: '', imageId: null, active: true });
     resetImagePick();
     setProductError('');
     setProductModalOpen(true);
@@ -396,6 +397,9 @@ function App() {
       category: String(product.category?._id || product.category || ''),
       price: String(product.price ?? ''),
       promotionPrice: product.promotion?.price == null ? '' : String(product.promotion.price),
+      promoMode: product.bundlePromotion ? 'bundle' : product.promotion?.price == null ? 'none' : 'flat',
+      bundleQuantity: String(product.bundlePromotion?.quantity ?? ''),
+      bundlePrice: String(product.bundlePromotion?.price ?? ''),
       unitType: product.unitType || 'units',
       stockQuantity: product.stockQuantity == null ? '' : String(product.stockQuantity),
       imageUrl: product.sourceImageUrl ?? product.imageUrl ?? '',
@@ -411,6 +415,10 @@ function App() {
     event.preventDefault();
     if (isShabbatClosed) { setProductError('החנות סגורה בשבת. עדכון מלאי יתאפשר לאחר צאת השבת.'); return; }
     setProductError('');
+    const { promoMode, bundleQuantity, bundlePrice, ...fields } = productForm;
+    const bundlePromotion = promoMode === 'bundle' ? { unitType: fields.unitType, quantity: bundleQuantity, price: bundlePrice } : null;
+    const bundleCheck = validateBundle(bundlePromotion, fields.unitType, Number(fields.price));
+    if (bundleCheck.error) { setProductError(bundleCheck.error); return; }
     setProductBusy(true);
     try {
       let imageId = removeUploadedImage ? null : (productForm.imageId || null);
@@ -425,10 +433,11 @@ function App() {
         imageId = uploadData.imageId;
       }
       const payload = {
-        ...productForm,
+        ...fields,
+        bundlePromotion: bundleCheck.value,
         imageId,
         price: Number(productForm.price),
-        promotionPrice: productForm.promotionPrice === '' ? null : Number(productForm.promotionPrice),
+        promotionPrice: promoMode === 'flat' ? Number(fields.promotionPrice) : null,
         stockQuantity: productForm.stockQuantity === '' ? null : Number(productForm.stockQuantity)
       };
       const editing = Boolean(editingProductId);
@@ -906,7 +915,7 @@ function App() {
                     <tr key={product._id} className={product.active ? '' : 'product-inactive'}>
                       <td><div className="inventory-product-cell">{product.imageUrl ? <img src={product.imageUrl} alt={product.name || ''} /> : <span className="product-image-placeholder">{product.name?.slice(0, 1) || 'מ'}</span>}<div><strong>{product.name}</strong><small>{product.unitType === 'weight' ? 'לפי ק״ג' : 'לפי יחידה'}</small></div></div></td>
                       <td><span>{product.category?.name || '—'}</span><small className="inventory-sku">SKU: {product.sku || String(product._id).slice(-8)}</small></td>
-                      <td><label className="inventory-inline-field"><span className="visually-hidden">מחיר בשקלים</span><input aria-label={`מחיר בשקלים עבור ${product.name}`} type="number" min="0" max="1000000" step="0.01" value={inlineProductDrafts[String(product._id)]?.price ?? String(product.price ?? 0)} disabled={isShabbatClosed || savingInlineProductId === String(product._id)} onChange={(event) => updateInlineProductDraft(product, 'price', event.target.value)} /><span>₪</span></label>{product.promotion?.price != null && <small className="inventory-promo">מבצע {Number(product.promotion.price).toFixed(2)}₪</small>}</td>
+                      <td><label className="inventory-inline-field"><span className="visually-hidden">מחיר בשקלים</span><input aria-label={`מחיר בשקלים עבור ${product.name}`} type="number" min="0" max="1000000" step="0.01" value={inlineProductDrafts[String(product._id)]?.price ?? String(product.price ?? 0)} disabled={isShabbatClosed || savingInlineProductId === String(product._id)} onChange={(event) => updateInlineProductDraft(product, 'price', event.target.value)} /><span>₪</span></label>{product.promotion?.price != null && <small className="inventory-promo">מבצע {Number(product.promotion.price).toFixed(2)}₪</small>}{offerLabel(product) && <small className="inventory-promo">{offerLabel(product)}</small>}</td>
                       <td><label className="inventory-inline-field"><input className="inventory-stock-input" aria-label={`כמות במלאי ${product.unitType === 'weight' ? 'בקילוגרמים' : 'ביחידות'} עבור ${product.name}`} type="number" min="0" max="1000000" step={product.unitType === 'weight' ? '0.01' : '1'} placeholder="ללא הגבלה" value={inlineProductDrafts[String(product._id)]?.stockQuantity ?? (product.stockQuantity == null ? '' : String(product.stockQuantity))} disabled={isShabbatClosed || savingInlineProductId === String(product._id)} onChange={(event) => updateInlineProductDraft(product, 'stockQuantity', event.target.value)} /><span>{product.stockQuantity == null ? (product.unitType === 'weight' ? 'ק״ג' : 'יח׳') : product.unitType === 'weight' ? 'ק״ג' : 'יח׳'}</span></label></td>
                       <td><label className="availability-switch" title={product.active ? 'המוצר מוצג בחנות' : 'המוצר מוסתר מהחנות'}><input type="checkbox" checked={product.active !== false} disabled={productBusy || isShabbatClosed} onChange={(event) => setProductAvailability(product, event.target.checked)} /><span className="switch-track" /><span className="availability-label">{product.active ? 'במלאי' : 'אזל מהמלאי'}</span></label></td>
                       <td><div className="inventory-actions"><button className="inventory-save-btn" type="button" onClick={() => saveInlineProduct(product)} disabled={productBusy || savingInlineProductId === String(product._id) || isShabbatClosed || !inlineProductDrafts[String(product._id)]}>{savingInlineProductId === String(product._id) ? 'שומר…' : 'שמור'}</button><button type="button" onClick={() => openEditProduct(product)} disabled={productBusy || isShabbatClosed}>עריכה</button><button type="button" onClick={() => deleteProduct(product)} disabled={productBusy || isShabbatClosed || !product.active}>הסר</button></div></td>
@@ -958,9 +967,14 @@ function App() {
               <label>שם המוצר<input required minLength="2" maxLength="160" value={productForm.name} onChange={(event) => setProductForm((previous) => ({ ...previous, name: event.target.value }))} /></label>
               <label>קטגוריה<select required value={productForm.category} onChange={(event) => setProductForm((previous) => ({ ...previous, category: event.target.value }))}><option value="">בחרו קטגוריה</option>{categories.map((category) => <option key={category._id} value={category._id}>{category.name}</option>)}</select></label>
               <label>מחיר רגיל (₪)<input required type="number" min="0" step="0.01" value={productForm.price} onChange={(event) => setProductForm((previous) => ({ ...previous, price: event.target.value }))} /></label>
-              <label>מחיר מבצע (אופציונלי)<input type="number" min="0" step="0.01" value={productForm.promotionPrice} onChange={(event) => setProductForm((previous) => ({ ...previous, promotionPrice: event.target.value }))} placeholder="ללא מבצע" /></label>
-              <label>סוג מכירה<select value={productForm.unitType} onChange={(event) => setProductForm((previous) => ({ ...previous, unitType: event.target.value }))}><option value="units">יחידות</option><option value="weight">משקל (ק״ג)</option></select></label>
+              <label>סוג מכירה<select value={productForm.unitType} onChange={(event) => setProductForm((previous) => ({ ...previous, unitType: event.target.value, bundleQuantity: '' }))}><option value="units">יחידות</option><option value="weight">משקל (ק״ג)</option></select></label>
               <label>כמות במלאי ({productForm.unitType === 'weight' ? 'ק״ג' : 'יחידות'})<input type="number" min="0" max="1000000" step={productForm.unitType === 'weight' ? '0.01' : '1'} placeholder="ללא הגבלה" value={productForm.stockQuantity} onChange={(event) => setProductForm((previous) => ({ ...previous, stockQuantity: event.target.value }))} /></label>
+              <label>סוג מבצע<select value={productForm.promoMode} onChange={(event) => setProductForm((previous) => ({ ...previous, promoMode: event.target.value }))}><option value="none">ללא מבצע</option><option value="flat">מחיר מוזל {productForm.unitType === 'weight' ? 'לק״ג' : 'ליחידה'}</option><option value="bundle">{productForm.unitType === 'weight' ? 'מבצע לפי משקל' : 'מבצע לפי כמות'}</option></select></label>
+              {productForm.promoMode === 'flat' && <label>מחיר מוזל (₪)<input required type="number" min="0" step="0.01" value={productForm.promotionPrice} onChange={(event) => setProductForm((previous) => ({ ...previous, promotionPrice: event.target.value }))} /></label>}
+              {productForm.promoMode === 'bundle' && <>
+                <label>{productForm.unitType === 'weight' ? 'משקל למבצע (ק״ג)' : 'מספר יחידות במבצע'}<input required type="number" min={productForm.unitType === 'weight' ? '0.001' : '2'} max="1000" step={productForm.unitType === 'weight' ? '0.001' : '1'} value={productForm.bundleQuantity} onChange={(event) => setProductForm((previous) => ({ ...previous, bundleQuantity: event.target.value }))} /></label>
+                <label>מחיר כולל למבצע (₪)<input required type="number" min="0" max="1000000" step="0.01" value={productForm.bundlePrice} onChange={(event) => setProductForm((previous) => ({ ...previous, bundlePrice: event.target.value }))} /></label>
+              </>}
               <div className="product-image-upload-field">
                 <span className="product-image-upload-label">תמונת מוצר</span>
                 {imageFile || (productForm.imageId && !removeUploadedImage) ? (

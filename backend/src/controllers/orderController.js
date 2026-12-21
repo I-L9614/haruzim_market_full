@@ -1,3 +1,4 @@
+const { groupOrderItems, validOrderQuantity, priceLine, expectedPriceMatches, PRICE_REVIEW_MESSAGE } = require('../../../shared/bundle-pricing.mjs');
 const mongoose = require('mongoose');
 const { Order, Product, User } = require('../models');
 const { notifyTelegramOrder } = require('../services/orderNotifications');
@@ -21,11 +22,8 @@ async function getProductAlternatives(product, limit = 3) {
 }
 
 async function validateCartStock(items) {
-  if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
-    return { valid: false, unavailable: [], validItems: [] };
-  }
-
-  const safeItems = items.filter((item) => item && mongoose.isValidObjectId(item.productId));
+  const safeItems = groupOrderItems(items, mongoose.isValidObjectId);
+  if (!safeItems) return { valid: false, unavailable: [], validItems: [] };
   const populated = await Product.find({
     _id: { $in: safeItems.map((item) => item.productId) },
     active: true
@@ -35,8 +33,8 @@ async function validateCartStock(items) {
   const unavailable = [];
   const validItems = [];
 
-  for (const item of items) {
-    const productId = item?.productId;
+  for (const item of safeItems) {
+    const productId = item.productId;
     const product = byId.get(String(productId));
     const requestedQty = Number(item?.quantity);
 
@@ -50,7 +48,7 @@ async function validateCartStock(items) {
       continue;
     }
 
-    if (!Number.isFinite(requestedQty) || requestedQty <= 0 || (product.unitType !== 'weight' && !Number.isInteger(requestedQty))) {
+    if (!validOrderQuantity(requestedQty, product.unitType) || (product.unitType !== 'weight' && item.hasFractional)) {
       unavailable.push({
         productId: item.productId,
         requested: requestedQty || 0,
@@ -61,12 +59,13 @@ async function validateCartStock(items) {
     }
 
 
+    const pricing = priceLine(product, requestedQty);
     validItems.push({
       productId: product._id,
       quantity: requestedQty,
       name: product.name,
       unitType: product.unitType || 'units',
-      unitPrice: product.promotion?.price ?? product.price,
+      ...pricing,
       stockQuantity: product.stockQuantity
     });
   }
@@ -82,7 +81,8 @@ async function checkoutOrder(req, res, next) {
   let session;
 
   try {
-    const { customer, items } = req.body;
+    const { customer, items: submittedItems, expectedTotalCents } = req.body || {};
+    const items = groupOrderItems(submittedItems, mongoose.isValidObjectId);
     const phone = String(customer?.phone || '').replace(/[\s()-]/g, '');
 
     if (!String(customer?.name || '').trim() || !/^\+?[0-9]{9,15}$/.test(phone) || !String(customer?.address?.street || '').trim() || !String(customer?.address?.city || '').trim() || !Array.isArray(items) || items.length === 0 || items.length > 100) {
@@ -108,7 +108,7 @@ async function checkoutOrder(req, res, next) {
       notes: String(customer.notes || '').trim().slice(0, 1000)
     };
 
-    const validation = await validateCartStock(items);
+    const validation = await validateCartStock(submittedItems);
     if (!validation.valid) {
       return res.status(400).json({
         status: 'stock_issue',
@@ -126,12 +126,13 @@ async function checkoutOrder(req, res, next) {
       const products = await Product.find({ _id: { $in: items.map((item) => item.productId) }, active: true }).session(session);
       const byId = new Map(products.map((product) => [String(product._id), product]));
       const orderItems = [];
+      const pricedLines = [];
 
       for (const item of items) {
         const product = byId.get(String(item.productId));
         const quantity = Number(item.quantity);
 
-        if (!product || !Number.isFinite(quantity) || quantity <= 0 || (product.unitType !== 'weight' && !Number.isInteger(quantity))) {
+        if (!product || !validOrderQuantity(quantity, product.unitType) || (product.unitType !== 'weight' && item.hasFractional)) {
           throw Object.assign(new Error('OUT_OF_STOCK'), { status: 409 });
         }
 
@@ -142,20 +143,25 @@ async function checkoutOrder(req, res, next) {
           product.stockQuantity = Math.max(0, Math.round((product.stockQuantity - stockDeducted) * 1000000) / 1000000);
           await product.save({ session });
         }
-        const unitPrice = product.promotion?.price ?? product.price;
+        const pricing = priceLine(product, quantity);
+        pricedLines.push(pricing);
+        const { unitPrice, total, bundles, bundlePromotion } = pricing;
+        const bundleApplied = bundles ? { quantity: bundlePromotion.quantity, price: bundlePromotion.price, bundles } : undefined;
         orderItems.push({
           product: product._id,
           name: product.name,
           unitType: product.unitType || 'units',
           quantity,
           unitPrice,
-          total: quantity * unitPrice,
+          total,
+          bundleApplied,
           stockDeducted
         });
 
       }
 
-      const subtotal = orderItems.reduce((sum, item) => sum + item.total, 0);
+      if (!expectedPriceMatches(expectedTotalCents, pricedLines)) throw new Error('PRICE_REVIEW');
+      const subtotal = pricedLines.reduce((sum, item) => sum + item.totalCents, 0) / 100;
       const userUpdate = {
         $set: { name: normalizedCustomer.name },
         $addToSet: { addresses: normalizedCustomer.address }
@@ -211,6 +217,7 @@ async function checkoutOrder(req, res, next) {
       message: 'ההזמנה נשמרה ותשלום ומשלוח יתואמו טלפונית.'
     });
   } catch (error) {
+    if (error.message === 'PRICE_REVIEW') return res.status(409).json({ error: 'PRICE_REVIEW', message: PRICE_REVIEW_MESSAGE });
     if (error.status === 409 || error.message === 'OUT_OF_STOCK') {
       return res.status(409).json({
         error: 'OUT_OF_STOCK',

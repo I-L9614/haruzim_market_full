@@ -31,7 +31,7 @@
   const accounts = [ { _id: id(30), name: 'לקוח הקפה לדוגמה', active: true, balanceCents: 12900, version: 1 } ];
   const reply = (data, status = 200) => new Response(JSON.stringify(data), {status, headers: {'content-type':'application/json'}});
   const fail = (message, status = 400) => reply({message}, status);
-  const makeProduct = (body, key) => ({ _id: key, name: body.name, description: body.description, category: categories.find(c => c._id === body.category), price: body.price, promotion: body.promotionPrice == null ? undefined : { price: body.promotionPrice }, unitType: body.unitType, stockQuantity: body.stockQuantity, sourceImageUrl: body.imageUrl, imageId: body.imageId, active: body.active });
+  const makeProduct = (body, key, previous) => ({ _id: key, name: body.name, description: body.description, category: categories.find(c => c._id === body.category), price: body.price, promotion: body.promotionPrice == null ? undefined : { price: body.promotionPrice }, bundlePromotion: body.bundlePromotion === undefined ? previous?.bundlePromotion : body.bundlePromotion ? { unitType: body.bundlePromotion.unitType, quantity: Number(body.bundlePromotion.quantity), price: Number(body.bundlePromotion.price) } : undefined, unitType: body.unitType, stockQuantity: body.stockQuantity, sourceImageUrl: body.imageUrl, imageId: body.imageId, active: body.active });
   window.WebSocket = class OfflineReviewSocket {
     constructor() { setTimeout(() => this.onopen?.(), 30); state.socket = this; }
     close() { this.onclose?.(); }
@@ -71,7 +71,7 @@
       const index = products.findIndex(p => p._id === path.split('/').at(-1));
       if (index < 0) return fail('המוצר לא נמצא.', 404);
       const previous = products[index];
-      const product = products[index] = method === 'DELETE' ? {...previous, active: false} : {...makeProduct(body, previous._id), imageUrl: previous.imageUrl};
+      const product = products[index] = method === 'DELETE' ? {...previous, active: false} : {...makeProduct(body, previous._id, previous), imageUrl: previous.imageUrl};
       return reply({product});
     }
     if (path === '/api/admin/catalog/categories') {

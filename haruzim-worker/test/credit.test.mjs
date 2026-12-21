@@ -139,3 +139,62 @@ test('historical orders without stockDeducted restore their original reservation
   await call(`/api/admin/orders/${placed.data.order._id}/status`,'PATCH',{paymentStatus:'pending',fulfillmentStatus:'cancelled'});
   assert.equal(await stock(),before+2);
 });
+
+test('bundle quantities and fractional weights: quote, saved totals, stock, reorder, and old clients', async () => {
+  const category = await models.Category.create({ name: 'מבצעי בדיקה', slug: 'bundle-fixtures' });
+  const ordinary = { name: 'קטשופ בדיקה', category: String(category._id), price: 16.90, stockQuantity: 24, unitType: 'units' };
+  const pair = { unitType: 'units', quantity: '2', price: '19.90' };
+  const invalid = await call('/api/admin/products', 'POST', { ...ordinary, bundlePromotion: { ...pair, quantity: '1.5' } });
+  assert.equal(invalid.status, 400, JSON.stringify(invalid));
+  assert.equal((await call('/api/admin/products', 'POST', { ...ordinary, promotionPrice: 12, bundlePromotion: pair })).status, 400);
+  const created = await call('/api/admin/products', 'POST', { ...ordinary, bundlePromotion: pair });
+  assert.equal(created.status, 201, JSON.stringify(created));
+  const ketchupId = created.data.product._id;
+  const weight = { name: 'שקדים לדוגמה', category: String(category._id), price: 40, unitType: 'weight', stockQuantity: 10, bundlePromotion: { unitType: 'weight', quantity: 1.250, price: 37.50 } };
+  const nuts = await call('/api/admin/products', 'POST', weight);
+  assert.equal(nuts.status, 201, JSON.stringify(nuts));
+  const nutsId = nuts.data.product._id;
+  const noOffer = await models.Product.create({ ...ordinary, name: 'מוצר אחר' });
+  const line = (quantity, productId = ketchupId) => ({ productId, quantity, price: 0, total: 0 });
+  const quote = async items => call('/api/checkout/validate', 'POST', { items }, '');
+  for (const [qty, expected] of [[1,1690],[2,1990],[3,3680],[4,3980]]) {
+    const q = await quote([line(qty)]);
+    assert.equal(q.data.validItems[0].totalCents, expected, JSON.stringify(q));
+  }
+  assert.equal((await quote([line(1),line(1,ketchupId.toUpperCase())])).data.validItems[0].totalCents, 1990);
+  assert.equal((await quote([line(.5),line(.5)])).status, 400);
+  const separate = (await quote([line(1),line(1,String(noOffer._id))])).data.validItems;
+  assert.deepEqual(separate.map(item => item.totalCents), [1690,1690]);
+  for (const [qty, expected] of [[1.249,4996],[1.250,3750],[1.500,4750],[2.750,8500]]) {
+    const q = await quote([line(qty,nutsId)]);
+    assert.equal(q.data.validItems[0].totalCents, expected, JSON.stringify(q));
+  }
+  const originalCount = await models.Order.countDocuments();
+  const customer = checkoutBody().customer;
+  const submit = (items, expectedTotalCents) => call('/api/checkout', 'POST', { customer, items, expectedTotalCents }, customerToken);
+  for (const expected of [undefined, 1, 3380]) {
+    const rejected = await submit([line(2)], expected);
+    assert.equal(rejected.status, 409, JSON.stringify(rejected));
+    assert.equal(rejected.data.error, 'PRICE_REVIEW');
+  }
+  assert.equal(await models.Order.countDocuments(), originalCount);
+  assert.equal((await models.Product.findById(ketchupId)).stockQuantity, 24);
+  const placed = await submit([line(1),line(2),line(1.5,nutsId)], 8430);
+  assert.equal(placed.status, 201, JSON.stringify(placed));
+  assert.equal(placed.data.order.total, 84.30);
+  assert.deepEqual(placed.data.order.items.map(i => [i.quantity,i.total,i.bundleApplied]), [[3,36.8,{quantity:2,price:19.9,bundles:1}],[1.5,47.5,{quantity:1.25,price:37.5,bundles:1}]]);
+  assert.equal((await models.Product.findById(ketchupId)).stockQuantity, 21);
+  assert.equal((await models.Product.findById(nutsId)).stockQuantity, 8.5);
+  const reorder = await call(`/api/customer/orders/${placed.data.order._id}/reorder`, 'POST', {}, customerToken);
+  assert.deepEqual(reorder.data.available.map(i => [i.quantity,i.bundlePromotion.price]), [[3,19.9],[1.5,37.5]]);
+  const legacyEdits = await call(`/api/admin/products/${ketchupId}`, 'PATCH', { ...ordinary, stockQuantity: 21 });
+  assert.equal(legacyEdits.data.product.bundlePromotion.price, 19.9);
+  const conflict = await call(`/api/admin/products/${ketchupId}`, 'PATCH', { ...ordinary, price: 8 });
+  assert.equal(conflict.status, 400);
+  const cleared = await call(`/api/admin/products/${ketchupId}`, 'PUT', { ...ordinary, promotionPrice: 12, bundlePromotion: null });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared));
+  assert.equal(cleared.data.product.bundlePromotion, undefined);
+  assert.equal((await quote([line(2)])).data.validItems[0].totalCents, 2400);
+  const unchanged = await models.Order.findById(placed.data.order._id).lean();
+  assert.equal(unchanged.total, 84.30);
+});

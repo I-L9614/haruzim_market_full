@@ -1,3 +1,4 @@
+const { groupOrderItems, validOrderQuantity, priceLine, expectedPriceMatches, PRICE_REVIEW_MESSAGE } = require('../../../shared/bundle-pricing.mjs');
 // Credit feature compatibility adapter. Production uses the Worker; the legacy
 // Express backend registers identical guarded routes and accounting service.
 const express = require('express');
@@ -125,31 +126,30 @@ async function getProductAlternatives(Product, product, limit = 3) {
 }
 
 async function validateCartStock(models, items) {
-  if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
-    return { valid: false, unavailable: [], validItems: [] };
-  }
+  const safeItems = groupOrderItems(items, isValidObjectId);
+  if (!safeItems) return { valid: false, unavailable: [], validItems: [] };
   const { Product } = models;
-  const safeItems = items.filter((item) => item && isValidObjectId(item.productId));
   const populated = await Product.find({ _id: { $in: safeItems.map((item) => item.productId) }, active: true }).lean();
   const byId = new Map(populated.map((product) => [String(product._id), product]));
   const unavailable = [];
   const validItems = [];
 
-  for (const item of items) {
-    const productId = item?.productId;
+  for (const item of safeItems) {
+    const productId = item.productId;
     const product = byId.get(String(productId));
     const requestedQty = Number(item?.quantity);
     if (!product) {
       unavailable.push({ productId, requested: requestedQty || 0, available: 0, alternatives: [] });
       continue;
     }
-    if (!Number.isFinite(requestedQty) || requestedQty <= 0 || (product.unitType !== 'weight' && !Number.isInteger(requestedQty))) {
+    if (!validOrderQuantity(requestedQty, product.unitType) || (product.unitType !== 'weight' && item.hasFractional)) {
       unavailable.push({ productId: item.productId, requested: requestedQty || 0, available: product.stockQuantity, alternatives: await getProductAlternatives(Product, product) });
       continue;
     }
+    const pricing = priceLine(product, requestedQty);
     validItems.push({
       productId: product._id, quantity: requestedQty, name: product.name,
-      unitType: product.unitType || 'units', unitPrice: product.promotion?.price ?? product.price, stockQuantity: product.stockQuantity
+      unitType: product.unitType || 'units', ...pricing, stockQuantity: product.stockQuantity
     });
   }
   return { valid: unavailable.length === 0, unavailable, validItems };
@@ -157,7 +157,8 @@ async function validateCartStock(models, items) {
 
 app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, async (c) => {
   const body = (await readBody(c)) || {};
-  const { customer, items } = body;
+  const { customer, items: submittedItems, expectedTotalCents } = body;
+  const items = groupOrderItems(submittedItems, isValidObjectId);
   let creditAccount = null;
   if (body.paymentMethod !== undefined && !['offline', 'credit'].includes(body.paymentMethod)) throw problem('סוג תשלום אינו תקין.', 400);
   if (body.paymentMethod === 'credit') {
@@ -195,7 +196,7 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
     notes: String(customer.notes || '').trim().slice(0, 1000)
   };
 
-  const validation = await validateCartStock(c.get('db').models, items);
+  const validation = await validateCartStock(c.get('db').models, submittedItems);
   if (!validation.valid) {
     return c.json({
       status: 'stock_issue', stock_issue: true, message: 'חלק מהפריטים אינם זמינים במלאי.',
@@ -219,10 +220,11 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
       const products = await Product.find({ _id: { $in: items.map((item) => item.productId) }, active: true }).session(session);
       const byId = new Map(products.map((product) => [String(product._id), product]));
       const orderItems = [];
+      const pricedLines = [];
       for (const item of items) {
         const product = byId.get(String(item.productId));
         const quantity = Number(item.quantity);
-        if (!product || !Number.isFinite(quantity) || quantity <= 0 || (product.unitType !== 'weight' && !Number.isInteger(quantity))) {
+        if (!product || !validOrderQuantity(quantity, product.unitType) || (product.unitType !== 'weight' && item.hasFractional)) {
           throw Object.assign(new Error('OUT_OF_STOCK'), { status: 409 });
         }
         // Availability is controlled only by active. Keep positive-stock
@@ -232,10 +234,14 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
           product.stockQuantity = Math.max(0, Math.round((product.stockQuantity - stockDeducted) * 1000000) / 1000000);
           await product.save({ session });
         }
-        const unitPrice = product.promotion?.price ?? product.price;
-        orderItems.push({ product: product._id, name: product.name, unitType: product.unitType || 'units', quantity, unitPrice, total: quantity * unitPrice, stockDeducted });
+        const pricing = priceLine(product, quantity);
+        pricedLines.push(pricing);
+        const { unitPrice, total, bundles, bundlePromotion } = pricing;
+        const bundleApplied = bundles ? { quantity: bundlePromotion.quantity, price: bundlePromotion.price, bundles } : undefined;
+        orderItems.push({ product: product._id, name: product.name, unitType: product.unitType || 'units', quantity, unitPrice, total, bundleApplied, stockDeducted });
       }
-      const subtotal = orderItems.reduce((sum, item) => sum + item.total, 0);
+      if (!expectedPriceMatches(expectedTotalCents, pricedLines)) throw new Error('PRICE_REVIEW');
+      const subtotal = pricedLines.reduce((sum, item) => sum + item.totalCents, 0) / 100;
       const userUpdate = { $set: { name: normalizedCustomer.name }, $addToSet: { addresses: normalizedCustomer.address } };
       let user;
       if (customerUser) {
@@ -251,6 +257,7 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
       }], { session });
     });
   } catch (error) {
+    if (error.message === 'PRICE_REVIEW') return c.json({ error: 'PRICE_REVIEW', message: PRICE_REVIEW_MESSAGE }, 409);
     if (error.status === 409 || error.message === 'OUT_OF_STOCK') {
       return c.json({ error: 'OUT_OF_STOCK', message: 'חלק מהמוצרים אזלו מהמלאי. יש לרענן את העגלה.', stock_issue: true }, 409);
     }

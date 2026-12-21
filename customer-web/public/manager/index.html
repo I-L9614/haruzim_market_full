@@ -163,12 +163,21 @@
           <label>קטגוריה<select id="pCat" required></select></label>
           <div class="two">
             <label>מחיר (₪)<input id="pPrice" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required></label>
-            <label>מחיר מבצע (₪, לא חובה)<input id="pPromo" type="number" min="0" step="0.01" inputmode="decimal"></label>
           </div>
           <div class="two">
             <label>נמכר ב-<select id="pUnit"><option value="units">יחידות</option><option value="weight">ק״ג (משקל)</option></select></label>
             <label>מלאי (לא חובה)<input id="pStock" type="number" min="0" max="1000000" step="any" inputmode="decimal"></label>
           </div>
+          <fieldset class="offer-editor">
+            <legend>מבצע למוצר</legend>
+            <label>סוג מבצע<select id="pPromoMode"><option value="none">ללא מבצע</option><option id="flatOption" value="flat">מחיר מוזל ליחידה</option><option id="bundleOption" value="bundle">מבצע לפי כמות</option></select></label>
+            <label id="pFlatFields" hidden>מחיר מוזל (₪)<input id="pPromo" type="number" min="0" step="0.01" inputmode="decimal" disabled></label>
+            <div id="pBundleFields" class="two" hidden>
+              <label><span id="pBundleMeasure">מספר יחידות במבצע</span><input id="pBundleQty" type="number" min="2" max="1000" step="1" inputmode="decimal" disabled></label>
+              <label>מחיר כולל למבצע (₪)<input id="pBundlePrice" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" disabled></label>
+            </div>
+            <p id="pBundleHelp" class="img-note" hidden>מחיר המבצע חל על כל קבוצה מלאה. הכמות שנותרה מחושבת במחיר הרגיל.</p>
+          </fieldset>
           <label class="stock-check"><input id="pActive" type="checkbox" checked> יש במלאי</label>
           <label class="file-btn">העלאת תמונה מהטלפון או מהמחשב (לא חובה)<input id="pImgFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></label>
           <div class="img-preview" id="pImgPreview" style="display:none"><img id="pImgPreviewImg" alt="תצוגה מקדימה של התמונה שבחרתם"><button type="button" id="pImgClear">ביטול הבחירה</button></div>
@@ -591,7 +600,7 @@ $('logoutBtn').addEventListener('click', logout);
 $('sessionRetry').addEventListener('click', restoreSession);
 window.haruzimCanReload = () => !ending && !activeWrites && !refreshInFlight && !$('loginBtn').disabled
   && !$('pushEnable').disabled && !$('pImgFile').files.length
-  && !['email', 'password', 'catName', 'pName', 'pPrice', 'pPromo', 'pStock', 'pImg', 'pDesc'].some(id => $(id).value.trim())
+  && !['email', 'password', 'catName', 'pName', 'pPrice', 'pPromo', 'pBundleQty', 'pBundlePrice', 'pStock', 'pImg', 'pDesc'].some(id => $(id).value.trim())
   && !parityHasDraft() && !$('orders').querySelector('.open') && currentPane !== 'credit';
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ({ data }) => {
   if (data?.type !== 'haruzim-open-order' || !/^[a-f0-9]{24}$/i.test(data.orderId || '')) return;
