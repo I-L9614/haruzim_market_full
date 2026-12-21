@@ -1191,8 +1191,8 @@ registerApp((request, env, ctx) => app.fetch(request, { ...env, SHARED_DB: '1' }
 export default {
   async fetch(request, env, ctx) {
     if (env.DIRECT_MODE === '1') return app.fetch(request, env, ctx);
-    // Route new requests to a fresh stateless isolate instead of the warm pre-promotion API.
-    const stub = env.AUTH_DO.get(env.AUTH_DO.idFromName('api-v5-bundle-promotions'));
+    // Use a fresh stateless API isolate so the warm prior version cannot answer new routes.
+    const stub = env.AUTH_DO.get(env.AUTH_DO.idFromName('api-v6-native-android-push'));
     return stub.fetch(request);
   }
 };
