@@ -1,4 +1,4 @@
 <resources>
-    <color name="primary">#2E6B3F</color>
-    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://haruzim-store.pages.dev\"}}]</string>
+    <color name="primary">#13211B</color>
+    <color name="surface">#F0F0E7</color>
 </resources>

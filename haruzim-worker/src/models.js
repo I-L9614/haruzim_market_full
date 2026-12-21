@@ -131,6 +131,8 @@ const adminMobileSessionSchema = new mongoose.Schema({
   _id: String, // hash of a random refresh credential; never returned to a client
   admin: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
   accessId: { type: String, default: () => crypto.randomUUID() },
+  nativePushToken: { type: String, default: undefined },
+  nativePushOptIn: { type: Boolean, default: undefined },
   expiresAt: { type: Date, required: true },
   push: { type: new mongoose.Schema({
     endpoint: String,

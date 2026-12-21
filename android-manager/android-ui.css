@@ -1,0 +1,22 @@
+/* Bundled APK only. Do not alter the public store or web manager. */
+body.android-manager-app { overscroll-behavior-y: none; touch-action: pan-y; }
+.android-manager-app header { position: sticky; top: 0; z-index: 12; }
+.android-manager-app .wrap { scrollbar-width: none; }
+.android-manager-app .manager-footer { display: none; }
+.android-manager-app[data-android-pane="connection"] .manager-footer { display: flex; }
+.android-manager-app [data-pane]:not([hidden]) { min-height: 43vh; }
+.android-manager-app .nav-glyph { flex-shrink: 0; }
+.android-manager-app .update-card { text-align: start; width: 100%; }
+.android-manager-app .android-order-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; min-height: 48px; }
+.android-manager-app .android-order-toolbar[hidden] { display: none; }
+.android-manager-app .android-order-toolbar strong { color: var(--ink); white-space: nowrap; font-size: .93rem; }
+.android-manager-app.android-order-open [data-pane="orders"] > .pane-heading,
+.android-manager-app.android-order-open .order-filters,
+.android-manager-app.android-order-open #moreOrders,
+.android-manager-app.android-order-open #orders > .order:not(.open),
+.android-manager-app.android-order-open .order.open .toggle { display: none; }
+.android-manager-app.android-order-open .order.open { padding: 16px; }
+.android-manager-app.android-order-open .order.open .details { margin-top: 14px; padding-top: 14px; }
+.android-manager-app.android-order-open .order.open .details .actions { margin-top: 16px; }
+body.android-manager-app.android-keyboard-open { padding-bottom: 16px; }
+.android-manager-app.android-keyboard-open .parity-nav { display:none; }

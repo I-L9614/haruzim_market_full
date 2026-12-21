@@ -10,6 +10,7 @@ import { activeLock, recordFailure, clearFailures, lockedResponse } from './logi
 
 import { ACCESS_SECONDS, SESSION_SECONDS, activeMobileSession, mobileAccessToken, sessionId, startMobileSession } from './adminMobileSession.js';
 import { notifyMobileOrder, pushConfig, sendMobilePush, validatePush } from './adminMobilePush.js';
+import { nativePushConfig, notifyNativeOrder, sendNativePush, validNativeToken } from './adminNativePush.js';
 
 export { AuthDO, RealtimeDO, RateLimitDO };
 
@@ -362,7 +363,9 @@ async function adminMobileResponse(admin, mobile, env) {
   return {
     token: await mobileAccessToken(admin, mobile, env), accessSeconds: ACCESS_SECONDS,
     admin: { id: String(admin._id), name: admin.name, role: admin.role },
-    pushPublicKey: pushConfig(env)?.publicKey || null, pushEnabled: Boolean(mobile.push?.endpoint)
+    pushPublicKey: pushConfig(env)?.publicKey || null, pushEnabled: Boolean(mobile.push?.endpoint),
+    nativePushAvailable: Boolean(nativePushConfig(env)), nativePushEnabled: Boolean(mobile.nativePushToken),
+    nativePushOptedIn: mobile.nativePushOptIn === true || Boolean(mobile.nativePushToken)
   };
 }
 app.post('/api/auth/admin/mobile-refresh', async (c) => {
@@ -406,6 +409,26 @@ app.post('/api/admin/mobile-push/test', requireAuth, adminOnly, mobileOnly, test
   if (!mobile?.push) return c.json({ message: 'יש להפעיל התראות במכשיר לפני שליחת הבדיקה.' }, 409);
   const sent = await sendMobilePush(models, mobile, { type: 'test' }, pushConfig(c.env));
   return sent ? c.json({ success: true }) : c.json({ message: 'לא הצלחנו לשלוח את התראת הבדיקה. בדקו את ההרשאות ונסו שוב.' }, 502);
+});
+
+app.put('/api/admin/native-push', requireAuth, adminOnly, mobileOnly, async (c) => {
+  if (!nativePushConfig(c.env)) return c.json({ message: 'התראות האפליקציה עדיין לא הוגדרו.' }, 503);
+  const token = c.get('body')?.token;
+  if (!validNativeToken(token)) return c.json({ message: 'לא היה אפשר לרשום את המכשיר להתראות.' }, 400);
+  const filter = mobileFilter(c);
+  const result = await c.get('db').models.AdminMobileSession.updateOne(filter, { $set: { nativePushToken: token, nativePushOptIn: true } });
+  return result.matchedCount ? c.json({ success: true, audience: filter.accessId }) : c.json({ error: 'INVALID_TOKEN' }, 401);
+});
+app.delete('/api/admin/native-push', requireAuth, adminOnly, mobileOnly, async (c) => {
+  await c.get('db').models.AdminMobileSession.updateOne(mobileFilter(c), { $unset: { nativePushToken: '', nativePushOptIn: '' } });
+  return c.json({ success: true });
+});
+app.post('/api/admin/native-push/test', requireAuth, adminOnly, mobileOnly, testPushLimit, async (c) => {
+  const models = c.get('db').models;
+  const mobile = await models.AdminMobileSession.findOne(mobileFilter(c)).lean();
+  if (!mobile?.nativePushToken) return c.json({ message: 'יש להפעיל התראות באפליקציה לפני שליחת הבדיקה.' }, 409);
+  const sent = await sendNativePush(models,mobile,{type:'test'},nativePushConfig(c.env));
+  return sent ? c.json({ success:true }) : c.json({ message: 'התראת הבדיקה לא נשלחה. נסו שוב.' }, 502);
 });
 
 // ---------- customer auth ----------
@@ -679,6 +702,7 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
   });
   c.executionCtx.waitUntil(notifyTelegramOrder(c.env, createdOrder));
   c.executionCtx.waitUntil(notifyMobileOrder(acquireDb, c.env, createdOrder._id).catch(error => console.warn('Mobile order notification failed', error?.name || 'UNKNOWN')));
+  c.executionCtx.waitUntil(notifyNativeOrder(acquireDb, c.env, createdOrder._id).catch(error => console.warn('Android order notification failed',error?.name || 'UNKNOWN')));
 
   return c.json({ order: createdOrder, message: 'ההזמנה נשמרה ותשלום ומשלוח יתואמו טלפונית.' }, 201);
 });

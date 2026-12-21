@@ -61,3 +61,46 @@ test('same-origin login sets the secure refresh cookie and does not expose the k
   const logout = await handleSession(make('logout', {}, { Cookie: cookie }), 'logout', async () => Response.json({ success: true }));
   assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
 });
+
+test('native Android sends data-only FCM, scoped to the current device session', async () => {
+  const { nativePushConfig, sendNativePush, validNativeToken } = await import('../src/adminNativePush.js');
+  const config = nativePushConfig({HARUZIM_FCM_PROJECT:'haruzim-test',HARUZIM_FCM_CLIENT_EMAIL:'android@haruzim-test.iam.gserviceaccount.com',HARUZIM_FCM_PRIVATE_KEY:'-----BEGIN PRIVATE KEY-----\ntest'});
+  assert.equal(nativePushConfig({HARUZIM_FCM_PROJECT:'../../other'}),null);
+  assert.equal(validNativeToken('https://example.com'),false);
+  const device = {_id:'private-session',accessId:'89a2cc9f-ad38-448b-9f99-bf0b1348d9f7',nativePushToken:'example-device-token:test'};
+  const models = {AdminMobileSession:{updateOne:(...args)=>writes.push(args)}};
+  const writes=[];
+  const order={type:'order',orderId:'012345678901234567890123',name:'not sent'};
+  const sent = await sendNativePush(models,device,order,config,async (url,request) => {
+    assert.equal(url,'https://fcm.googleapis.com/v1/projects/haruzim-test/messages:send');
+    assert.equal(request.redirect,'manual');
+    assert.equal(request.headers.Authorization,'Bearer mock-oauth');
+    assert.deepEqual(JSON.parse(request.body),{message:{token:device.nativePushToken,
+      data:{type:'order',audience:device.accessId,orderId:order.orderId},android:{priority:'HIGH',ttl:'3600s'}}});
+    return new Response(null,{status:200});
+  },'mock-oauth');
+  assert.equal(sent,true);
+  const outcome = await sendNativePush(models,device,{type:'test'},config,async()=>Response.json({error:{details:[{errorCode:'UNREGISTERED'}]}},{status:404}),'mock-oauth');
+  assert.equal(outcome,false);
+  assert.equal(writes.length,1);
+  assert.deepEqual(writes[0][0],{_id:'private-session',nativePushToken:device.nativePushToken});
+  assert.equal(await sendNativePush(models,device,{type:'order',orderId:'non-id'},config,()=>assert.fail('Unexpected send'),'mock-oauth'),false);
+});
+
+
+test('native Android Google OAuth and FCM redirects never forward credentials', async () => {
+  const { sendNativePush } = await import('../src/adminNativePush.js');
+  const key=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'});
+  const config={project:'haruzim-test',email:'android@haruzim-test.iam.gserviceaccount.com',key};
+  const device={_id:'test',accessId:'89a2cc9f-ad38-448b-9f99-bf0b1348d9f7',nativePushToken:'synthetic-device-token-12345'};
+  const response=()=>new Response(null,{status:302,headers:{Location:'https://unrelated.invalid/'}});
+  const urls=[];
+  const send=async (url,opts)=>{
+    urls.push(url);assert.equal(opts.redirect,'manual');return response();
+  };
+  assert.equal(await sendNativePush({},device,{type:'test'},config,send),false);
+  assert.deepEqual(urls,['https://oauth2.googleapis.com/token']);
+  urls.length=0;
+  assert.equal(await sendNativePush({},device,{type:'test'},config,send,'fake-local-credential'),false);
+  assert.deepEqual(urls,['https://fcm.googleapis.com/v1/projects/haruzim-test/messages:send']);
+});

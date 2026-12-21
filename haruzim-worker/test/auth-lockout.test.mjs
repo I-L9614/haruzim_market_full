@@ -183,3 +183,22 @@ test('mobile push requires a current device session, with per-device opt-in and 
     assert.equal((await me(replacement.data.token)).status, 401);
   } finally { await models.Admin.updateOne({ _id: admin._id }, { $set: { active: true } }); }
 });
+
+test('native Android opt-in survives a dead registration but explicit disable clears it', async () => {
+  Object.assign(env,{HARUZIM_FCM_PROJECT:'haruzim-unit',HARUZIM_FCM_CLIENT_EMAIL:'android@haruzim-unit.iam.gserviceaccount.com',HARUZIM_FCM_PRIVATE_KEY:'-----BEGIN PRIVATE KEY-----\nmock-key-not-used'});
+  const a=await mobileLogin();
+  assert.equal(a.data.nativePushAvailable,true);
+  assert.equal(a.data.nativePushOptedIn,false);
+  const put=()=>mobileCall('/api/admin/native-push',{method:'PUT',token:a.data.token,body:{token:'synthetic-fcm-device-token-01'}});
+  assert.equal((await put()).status,200);
+  assert.equal((await refresh(a.data.sessionKey)).data.nativePushEnabled,true);
+  await models.AdminMobileSession.updateOne({_id:await sessionId(a.data.sessionKey)},{$unset:{nativePushToken:''}});
+  const missing=(await refresh(a.data.sessionKey)).data;
+  assert.equal(missing.nativePushOptedIn,true);
+  assert.equal(missing.nativePushEnabled,false);
+  assert.equal((await put()).status,200);
+  assert.equal((await mobileCall('/api/admin/native-push',{method:'DELETE',token:a.data.token})).status,200);
+  const disabled=(await refresh(a.data.sessionKey)).data;
+  assert.equal(disabled.nativePushOptedIn,false);
+  assert.equal(disabled.nativePushEnabled,false);
+});

@@ -2,13 +2,21 @@ plugins { id 'com.android.application' }
 
 android {
     namespace 'il.haruzim.manager'
+    buildFeatures { buildConfig true }
     compileSdk 36
     defaultConfig {
         applicationId 'il.haruzim.manager'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 3
+        versionName '2.0.1'
+        buildConfigField 'boolean', 'PRIVATE_QA', 'false'
+        buildConfigField 'String', 'QA_URL', '""'
+        buildConfigField 'String', 'QA_TOKEN', '""'
+    }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { maxHeapSize = '512m' }
     }
     signingConfigs {
         if (System.getenv('HARUZIM_ANDROID_KEYSTORE')) {
@@ -29,6 +37,55 @@ android {
             resValue 'string', 'app_name', 'ניהול חרוזים'
             if (signingConfigs.findByName('release')) signingConfig signingConfigs.release
         }
+        // Private device verification, same identity as release. Never distribute publicly.
+        staging {
+            initWith release
+            versionNameSuffix '-private-test'
+            matchingFallbacks = ['release']
+            buildConfigField 'boolean', 'PRIVATE_QA', 'true'
+            buildConfigField 'String', 'QA_URL', groovy.json.JsonOutput.toJson(System.getenv('HARUZIM_QA_URL') ?: '')
+            buildConfigField 'String', 'QA_TOKEN', groovy.json.JsonOutput.toJson(System.getenv('HARUZIM_QA_TOKEN') ?: '')
+        }
+        // Internal signature-continuity artifact only; no Firebase configuration required.
+        signingCheck {
+            initWith release
+            resValue 'string', 'app_name', 'ניהול חרוזים (בדיקת חתימה)'
+            matchingFallbacks = ['release']
+        }
     }
 }
-dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2' }
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('managerAssets'))
+android.sourceSets.main.res.srcDir(layout.buildDirectory.dir('firebaseRes'))
+
+tasks.register('bundleManager', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'node', 'bundle-manager.mjs', layout.buildDirectory.dir('managerAssets').get().asFile.absolutePath
+}
+tasks.register('firebaseResources', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'node', 'firebase-resources.mjs', layout.buildDirectory.dir('firebaseRes').get().asFile.absolutePath
+}
+tasks.named('preBuild') { dependsOn 'bundleManager', 'firebaseResources' }
+tasks.register('requireReleaseInputs') {
+    doLast {
+        ['HARUZIM_FIREBASE_CONFIG', 'HARUZIM_ANDROID_KEYSTORE', 'HARUZIM_ANDROID_KEY_ALIAS',
+         'HARUZIM_ANDROID_STORE_PASSWORD', 'HARUZIM_ANDROID_KEY_PASSWORD'].each {
+            if (!System.getenv(it)) throw new GradleException('Missing release input: ' + it)
+        }
+    }
+}
+tasks.matching { it.name in ['preReleaseBuild','preStagingBuild'] }.configureEach { dependsOn 'requireReleaseInputs' }
+tasks.register('requireQaInputs') {
+    doLast {
+        if (!(System.getenv('HARUZIM_QA_URL') ==~ /https:\/\/[a-z0-9.-]+\.workers\.dev/)) throw new GradleException('Missing isolated worker URL')
+        if (!(System.getenv('HARUZIM_QA_TOKEN') ==~ /[0-9a-f]{64}/)) throw new GradleException('Missing private test authorization')
+    }
+}
+tasks.matching { it.name == 'preStagingBuild' }.configureEach { dependsOn 'requireQaInputs' }
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
