@@ -12,3 +12,4 @@ backend/logs/
 *.log
 **/release/
 admin-desktop/winicon/
+node_modules

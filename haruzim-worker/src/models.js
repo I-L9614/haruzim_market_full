@@ -48,6 +48,22 @@ const productImageSchema = new mongoose.Schema({
   createdBy: { type: String, default: '' }
 }, { timestamps: { createdAt: true, updatedAt: false } });
 
+const dealSchema = new mongoose.Schema({
+  name: { type: String, trim: true, maxlength: 60, default: '' },
+  unitType: { type: String, enum: ['units', 'weight'], default: 'units' },
+  quantity: { type: Number, required: true, min: 0.001, max: 100 },
+  price: { type: Number, required: true, min: 0.01 },
+  repeat: { type: Boolean, default: true },
+  minAmount: { type: Number, default: null, min: 0 },
+  minScope: { type: String, enum: ['include', 'exclude'], default: 'include' },
+  products: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }], default: [] },
+  active: { type: Boolean, default: true },
+  createdBy: { type: String, default: '' },
+  updatedBy: { type: String, default: '' }
+}, { timestamps: true });
+dealSchema.index({ active: 1, createdAt: 1 });
+dealSchema.index({ products: 1 });
+
 const orderItemSchema = new mongoose.Schema({
   product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
   name: { type: String, required: true },
@@ -56,6 +72,7 @@ const orderItemSchema = new mongoose.Schema({
   unitPrice: { type: Number, required: true, min: 0 },
   total: { type: Number, required: true, min: 0 },
   bundleApplied: { type: new mongoose.Schema({ quantity: Number, price: Number, bundles: Number }, { _id: false }), default: undefined },
+  dealApplied: { type: new mongoose.Schema({ deal: mongoose.Schema.Types.ObjectId, name: String, unitType: String, quantity: Number, price: Number, units: Number }, { _id: false }), default: undefined },
   // Exact physical quantity reserved, independent of availability toggle.
   // Absent only on historical orders created before flag-only ordering.
   stockDeducted: { type: Number, min: 0 }
@@ -66,6 +83,7 @@ const orderSchema = new mongoose.Schema({
   items: { type: [orderItemSchema], required: true },
   customer: { name: String, phone: String, email: String, address: addressSchema, notes: String },
   credit: { account: { type: String, ref: 'CreditAccount' }, name: String, decisionAt: Date, decisionMode: { type: String, enum: ['total', 'custom', 'skip'] }, amountCents: Number },
+  deals: { type: [new mongoose.Schema({ deal: mongoose.Schema.Types.ObjectId, name: String, unitType: String, quantity: Number, price: Number, groups: Number, saved: Number }, { _id: false })], default: undefined },
   subtotal: { type: Number, required: true, min: 0 },
   total: { type: Number, required: true, min: 0 },
   payment: {
@@ -149,6 +167,7 @@ export function registerModelsOn(connection) {
     User: connection.model('User', userSchema),
     Category: connection.model('Category', categorySchema),
     Product: connection.model('Product', productSchema),
+    Deal: connection.model('Deal', dealSchema),
     ProductImage: connection.model('ProductImage', productImageSchema),
     Order: connection.model('Order', orderSchema),
     Admin: connection.model('Admin', adminSchema),

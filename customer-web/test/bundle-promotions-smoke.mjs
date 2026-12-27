@@ -51,7 +51,8 @@ const runContext = async (options) => {
     if (p === '/api/shabbat/status') return reply({ isShabbat: false });
     if (p === '/api/checkout/validate') {
       nowReads++;
-      return reply({ valid: true, validItems: body.items.map(({ productId, quantity }) => ({ productId, unitType: products.find(i => i._id === productId).unitType, ...priceLine(products.find(i => i._id === productId), quantity) })) });
+      const validItems = body.items.map(({ productId, quantity }) => ({ productId, unitType: products.find(i => i._id === productId).unitType, ...priceLine(products.find(i => i._id === productId), quantity) }));
+      return reply({ valid: true, validItems, deals: [], subtotalCents: validItems.reduce((sum, line) => sum + line.totalCents, 0) });
     }
     if (p === '/api/checkout') {
       if (rejectsCheckoutOnce) {

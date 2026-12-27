@@ -1,4 +1,5 @@
 import { offerLabel, validateBundle } from '../../shared/bundle-pricing.mjs';
+import { dealLabel } from '../../shared/deal-pricing.mjs';
 import React, { useEffect, useMemo, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { connectRealtime } from './realtime-client';
@@ -88,7 +89,21 @@ function App() {
   const [inlineProductDrafts, setInlineProductDrafts] = useState({});
   const [savingInlineProductId, setSavingInlineProductId] = useState('');
   const [isShabbatClosed, setIsShabbatClosed] = useState(false);
+  const [deals, setDeals] = useState([]);
+  const [dealModalOpen, setDealModalOpen] = useState(false);
+  const [dealForm, setDealForm] = useState({ id: null, name: '', unitType: 'units', quantity: '3', price: '', repeat: true, minAmount: '', minScope: 'include', products: [] });
+  const [dealSearch, setDealSearch] = useState('');
+  const [dealBusy, setDealBusy] = useState(false);
+  const [dealError, setDealError] = useState('');
+  const [dealNotice, setDealNotice] = useState('');
   const isOwner = (profile?.role || getTokenRole(token)) === 'admin';
+
+  const loadDeals = async () => {
+    const response = await apiFetch(`${API_BASE}/admin/deals`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error('לא ניתן לטעון מבצעים.');
+    const data = await parseJson(response);
+    setDeals(data.deals || []);
+  };
 
   useEffect(() => {
     if (!token || API_CONFIGURATION_ERROR) {
@@ -203,7 +218,7 @@ function App() {
       setLoading(true);
       setError('');
       try {
-        await Promise.all([fetchStats(), fetchOrders(), fetchProducts(), fetchFeaturedSelection(), fetchShabbatStatus(), fetchProfile(), isOwner ? fetchManagers() : Promise.resolve()]);
+        await Promise.all([fetchStats(), fetchOrders(), fetchProducts(), fetchFeaturedSelection(), fetchShabbatStatus(), fetchProfile(), loadDeals(), isOwner ? fetchManagers() : Promise.resolve()]);
       } catch (fetchError) {
         setError(fetchError.message || 'שגיאה בטעינת הנתונים.');
         if (fetchError.message?.includes('פג תוקף')) {
@@ -702,6 +717,100 @@ function App() {
   const statusLabels = { pending_payment: 'ממתין לתשלום', pending: 'ממתין לטיפול', preparing: 'בהכנה', shipped: 'נשלח', delivered: 'נמסר', cancelled: 'בוטל' };
   const scrollToSection = (id) => { setActiveSection(id); setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); };
 
+  const dealProductId = (value) => String(value?.id || value?._id || value || '');
+  const dealBlockReason = (product, selfId, unitType = 'units') => {
+    if ((product.unitType || 'units') !== unitType) return unitType === 'weight' ? 'לפי יחידות' : 'לפי משקל';
+    if (product.bundlePromotion) return 'במבצע אישי';
+    const holder = deals.find((deal) => deal.active !== false && deal.id !== selfId
+      && (deal.products || []).some((item) => dealProductId(item) === String(product._id)));
+    return holder ? 'במבצע אחר' : '';
+  };
+  const dealCheapestCents = (products, quantity) => {
+    if (!products.length || !(Number(quantity) > 0)) return null;
+    const cheapest = Math.min(...products.map((product) => Math.round(Number(product.promotion?.price ?? product.price) * 100)));
+    return Math.round(cheapest * Number(quantity));
+  };
+  const openDealEditor = (deal = null) => {
+    setDealError('');
+    setDealNotice('');
+    setDealSearch('');
+    setDealForm(deal ? {
+      id: deal.id, name: deal.name || '', unitType: deal.unitType === 'weight' ? 'weight' : 'units', quantity: String(deal.quantity), price: String(deal.price),
+      repeat: deal.repeat !== false, minAmount: deal.minAmount == null ? '' : String(deal.minAmount),
+      minScope: deal.minScope || 'include', products: (deal.products || []).map(dealProductId)
+    } : { id: null, name: '', unitType: 'units', quantity: '3', price: '', repeat: true, minAmount: '', minScope: 'include', products: [] });
+    setDealModalOpen(true);
+  };
+  const saveDeal = async (event) => {
+    event.preventDefault();
+    if (dealBusy || isShabbatClosed) return;
+    setDealBusy(true);
+    setDealError('');
+    try {
+      const body = {
+        name: dealForm.name.trim(), unitType: dealForm.unitType, quantity: dealForm.quantity, price: dealForm.price, repeat: dealForm.repeat,
+        minAmount: dealForm.minAmount === '' ? null : dealForm.minAmount, minScope: dealForm.minScope,
+        products: dealForm.products
+      };
+      const response = await apiFetch(`${API_BASE}/admin/deals${dealForm.id ? '/' + encodeURIComponent(dealForm.id) : ''}`, {
+        method: dealForm.id ? 'PUT' : 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await parseJson(response);
+      if (!response.ok) throw new Error(apiErrorMessage(response, data, 'לא ניתן לשמור את המבצע.'));
+      setDealNotice(data.message || 'המבצע נשמר.');
+      setDealModalOpen(false);
+      await loadDeals();
+    } catch (error) {
+      setDealError(error.message || 'לא ניתן לשמור את המבצע.');
+    } finally {
+      setDealBusy(false);
+    }
+  };
+  const dealRequestBody = (deal) => ({
+    name: deal.name || '', unitType: deal.unitType === 'weight' ? 'weight' : 'units', quantity: deal.quantity, price: deal.price, repeat: deal.repeat !== false,
+    minAmount: deal.minAmount ?? null, minScope: deal.minScope || 'include',
+    products: (deal.products || []).map(dealProductId), active: deal.active !== false
+  });
+  const toggleDeal = async (deal) => {
+    if (dealBusy || isShabbatClosed) return;
+    setDealBusy(true);
+    setDealError('');
+    try {
+      const response = await apiFetch(`${API_BASE}/admin/deals/${encodeURIComponent(deal.id)}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...dealRequestBody(deal), active: deal.active === false })
+      });
+      const data = await parseJson(response);
+      if (!response.ok) throw new Error(apiErrorMessage(response, data, 'לא ניתן לעדכן את המבצע.'));
+      setDealNotice(deal.active === false ? 'המבצע הופעל.' : 'המבצע הושהה.');
+      await loadDeals();
+    } catch (error) {
+      setDealError(error.message || 'לא ניתן לעדכן את המבצע.');
+    } finally {
+      setDealBusy(false);
+    }
+  };
+  const removeDeal = async (deal) => {
+    if (dealBusy || isShabbatClosed) return;
+    if (!window.confirm(`להסיר את המבצע "${deal.name || dealLabel(deal)}"? ההזמנות הקודמות לא ישתנו.`)) return;
+    setDealBusy(true);
+    setDealError('');
+    try {
+      const response = await apiFetch(`${API_BASE}/admin/deals/${encodeURIComponent(deal.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const data = await parseJson(response);
+      if (!response.ok) throw new Error(apiErrorMessage(response, data, 'לא ניתן להסיר את המבצע.'));
+      setDealNotice('המבצע הוסר מהחנות.');
+      await loadDeals();
+    } catch (error) {
+      setDealError(error.message || 'לא ניתן להסיר את המבצע.');
+    } finally {
+      setDealBusy(false);
+    }
+  };
+
   const normalizedInventoryQuery = inventoryQuery.trim().toLowerCase();
   const visibleProducts = normalizedInventoryQuery
     ? products.filter((product) => (product.name || '').toLowerCase().includes(normalizedInventoryQuery) || (product.category?.name || '').toLowerCase().includes(normalizedInventoryQuery))
@@ -740,6 +849,7 @@ function App() {
           <button className={`nav-item ${activeSection === 'orders' ? 'active' : ''}`} onClick={() => scrollToSection('orders')}>הזמנות והיסטוריה</button>
           <button className={`nav-item ${activeSection === 'credit-accounts' ? 'active' : ''}`} onClick={() => scrollToSection('credit-accounts')}>לקוחות בהקפה</button>
           <button className={`nav-item ${activeSection === 'inventory' ? 'active' : ''}`} onClick={() => scrollToSection('inventory')}>מלאי</button>
+          <button className={`nav-item ${activeSection === 'deals' ? 'active' : ''}`} onClick={() => scrollToSection('deals')}>מבצעים</button>
           <button className={`nav-item ${activeSection === 'connection' ? 'active' : ''}`} onClick={() => scrollToSection('connection')}>חיבור מערכת</button>
           {isOwner && <button className={`nav-item ${activeSection === 'managers' ? 'active' : ''}`} onClick={() => scrollToSection('managers')}>ניהול מנהלים</button>}
         </nav>
@@ -931,6 +1041,35 @@ function App() {
               <div className="panel-box" id="connection"><div className="panel-header"><h3>חיבור מערכת</h3></div><p>ההזמנות מתעדכנות בזמן אמת. אם החיבור נותק, בדקו שהשרת זמין.</p><button className="refresh-btn" type="button" onClick={() => window.location.reload()}><RefreshCw size={15} /> רענון נתונים</button><button className="refresh-btn" type="button" onClick={sendTestNotification}><BellRing size={15} /> שליחת התראת בדיקה</button>{testNotice && <p className="manager-notice" role="status">{testNotice}</p>}{testResult && <p className="manager-notice" role="status">{testResult}</p>}</div>
             </section>
 
+            <section className="panel-box deals-panel" id="deals">
+              <div className="panel-header deals-heading">
+                <div><p className="eyebrow">תמחור ומכירות</p><h2>מבצעים משולבים</h2></div>
+                <button className="primary-btn" type="button" disabled={isShabbatClosed} onClick={() => openDealEditor(null)}>＋ מבצע חדש</button>
+              </div>
+              <p className="manager-description">מבצע אחד על כמה מוצרים ביחד, למשל 3 ב־10 ₪ על רטבים. המחיר יורד על היחידות הזולות, מוצר נמצא במבצע אחד בלבד, ומבצע שלא חוסך כסף לא נשמר.</p>
+              {dealNotice && <p className="manager-notice" role="status">{dealNotice}</p>}
+              {dealError && <p className="error-banner" role="alert">{dealError}</p>}
+              <div className="deals-list">
+                {deals.map((deal) => (
+                  <div className={`deal-row ${deal.active === false ? 'inactive' : ''}`} key={deal.id}>
+                    <div className="deal-row-main">
+                      <span className="deal-tag">{dealLabel(deal)}</span>
+                      <div>
+                        <strong>{deal.name || 'מבצע משולב'}</strong>
+                        <small>{(deal.products || []).length} מוצרים · {deal.repeat === false ? 'בלי כפל מבצעים' : 'כפל מבצעים'}{deal.minAmount ? ` · מינימום ${Number(deal.minAmount).toFixed(2)} ₪ ${deal.minScope === 'exclude' ? 'בנוסף למוצרים' : 'כולל המוצרים'}` : ' · ללא מינימום'}</small>
+                      </div>
+                    </div>
+                    <div className="deal-row-actions">
+                      <button type="button" disabled={dealBusy || isShabbatClosed} onClick={() => openDealEditor(deal)}>עריכה</button>
+                      <button type="button" disabled={dealBusy || isShabbatClosed} onClick={() => toggleDeal(deal)}>{deal.active === false ? 'הפעלה' : 'השהיה'}</button>
+                      <button type="button" className="danger-btn" disabled={dealBusy || isShabbatClosed} onClick={() => removeDeal(deal)}>הסרה</button>
+                    </div>
+                  </div>
+                ))}
+                {!deals.length && <p className="empty-orders">עוד אין מבצעים משולבים.</p>}
+              </div>
+            </section>
+
             {isOwner && (
               <section className="panel-box manager-panel" id="managers">
                 <div className="panel-header manager-heading"><div><p className="eyebrow">גישה לצוות</p><h2><Users size={21} /> ניהול מנהלים</h2></div></div>
@@ -959,6 +1098,86 @@ function App() {
           </>
         )}
       </main>
+      {dealModalOpen && (() => {
+        const dealProducts = dealForm.products
+          .map((id) => products.find((product) => String(product._id) === id))
+          .filter(Boolean);
+        const weighed = dealForm.unitType === 'weight';
+        const quantity = Number(dealForm.quantity) || 0;
+        const priceCents = Math.round(Number(dealForm.price) * 100);
+        const cheapest = dealCheapestCents(dealProducts, quantity);
+        const calc = !dealProducts.length ? 'בחרו מוצרים למבצע.'
+          : !weighed && quantity < 2 ? 'הכמות במבצע חייבת להיות 2 לפחות.'
+          : weighed && quantity <= 0 ? 'מלאו משקל למבצע.'
+          : !Number.isFinite(priceCents) || priceCents <= 0 ? 'מלאו מחיר כולל למבצע.'
+          : cheapest == null ? `צריך לבחור מוצרים שמכסים ${weighed ? `${quantity} ק״ג` : `${quantity} יחידות`}.`
+          : priceCents >= cheapest ? `המבצע לא חוסך כסף: ${weighed ? `${quantity} ק״ג` : `${quantity} היחידות הזולות`} עולים ${(cheapest / 100).toFixed(2)} ₪.`
+          : `${weighed ? `${quantity} ק״ג` : `${quantity} היחידות הזולות`}: ${(cheapest / 100).toFixed(2)} ₪ → ${(priceCents / 100).toFixed(2)} ₪ · חוסך ללקוח ${((cheapest - priceCents) / 100).toFixed(2)} ₪`;
+        const invalid = !dealProducts.length || (!weighed && quantity < 2) || (weighed && quantity <= 0) || !Number.isFinite(priceCents) || priceCents <= 0 || cheapest == null || priceCents >= cheapest;
+        const query = dealSearch.trim().toLowerCase();
+        const rows = products.filter((product) => (product.unitType || 'units') === dealForm.unitType)
+          .filter((product) => !query || String(product.name || '').toLowerCase().includes(query)).slice(0, 80);
+        return (
+          <div className="product-modal-backdrop" onClick={() => !dealBusy && setDealModalOpen(false)}>
+            <form className="product-modal deal-modal" onSubmit={saveDeal} onClick={(event) => event.stopPropagation()}>
+              <div className="product-modal-heading">
+                <div><p className="eyebrow">תמחור ומכירות</p><h2>{dealForm.id ? 'עריכת מבצע' : 'מבצע חדש'}</h2></div>
+                <button type="button" aria-label="סגירה" onClick={() => setDealModalOpen(false)}>×</button>
+              </div>
+              <div className="product-form-grid">
+                <label>שם המבצע (לא חובה, לא מוצג ללקוח)<input maxLength="60" value={dealForm.name} onChange={(event) => setDealForm((previous) => ({ ...previous, name: event.target.value }))} placeholder="לדוגמה: רטבים נבחרים" /></label>
+                <label>סוג המבצע<select value={dealForm.unitType} onChange={(event) => setDealForm((previous) => {
+                  const unitType = event.target.value;
+                  return {
+                    ...previous, unitType, quantity: unitType === 'weight' ? (Number(previous.quantity) > 0 ? previous.quantity : '1') : (Number(previous.quantity) >= 2 ? previous.quantity : '2'),
+                    products: previous.products.filter((id) => (products.find((product) => String(product._id) === id)?.unitType || 'units') === unitType)
+                  };
+                })}><option value="units">לפי יחידות</option><option value="weight">לפי משקל (ק״ג)</option></select></label>
+                <label>{dealForm.unitType === 'weight' ? 'משקל במבצע (ק״ג)' : 'כמות במבצע'}<input required type="number" min={dealForm.unitType === 'weight' ? '0.001' : '2'} max="100" step={dealForm.unitType === 'weight' ? '0.001' : '1'} value={dealForm.quantity} onChange={(event) => setDealForm((previous) => ({ ...previous, quantity: event.target.value }))} /></label>
+                <label>מחיר כולל למבצע (₪)<input required type="number" min="0.01" max="1000000" step="0.01" value={dealForm.price} onChange={(event) => setDealForm((previous) => ({ ...previous, price: event.target.value }))} /></label>
+                <label>מינימום קנייה (₪)<input type="number" min="0" step="0.01" placeholder="ללא מינימום" value={dealForm.minAmount} onChange={(event) => setDealForm((previous) => ({ ...previous, minAmount: event.target.value }))} /></label>
+                <label>חישוב המינימום<select value={dealForm.minScope} onChange={(event) => setDealForm((previous) => ({ ...previous, minScope: event.target.value }))}><option value="include">כולל מוצרי המבצע</option><option value="exclude">בנוסף למוצרים אחרים</option></select></label>
+                <label className="deal-repeat-field"><input type="checkbox" checked={dealForm.repeat} onChange={(event) => setDealForm((previous) => ({ ...previous, repeat: event.target.checked }))} /> כפל מבצעים (6 יחידות = המבצע פעמיים)</label>
+              </div>
+              <p className={`deal-calc ${invalid ? 'is-error' : ''}`}>{calc}</p>
+              <label className="inventory-search-field deal-product-search">
+                <Search size={16} />
+                <input type="search" value={dealSearch} onChange={(event) => setDealSearch(event.target.value)} placeholder="חיפוש מוצר להוספה למבצע…" aria-label="חיפוש מוצר להוספה למבצע" />
+              </label>
+              <p className="deal-picked-count">{dealForm.products.length} מוצרים נבחרו</p>
+              <div className="deal-products-grid">
+                {rows.map((product) => {
+                  const id = String(product._id);
+                  const picked = dealForm.products.includes(id);
+                  const reason = picked ? '' : dealBlockReason(product, dealForm.id, dealForm.unitType);
+                  return (
+                    <label key={id} className={`deal-product-row ${picked ? 'is-picked' : ''} ${reason ? 'is-blocked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={picked}
+                        disabled={!!reason}
+                        onChange={(event) => setDealForm((previous) => ({
+                          ...previous,
+                          products: event.target.checked ? [...previous.products, id] : previous.products.filter((value) => value !== id)
+                        }))}
+                      />
+                      <span className="deal-product-thumb">{product.imageUrl ? <img src={product.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" /> : null}</span>
+                      <span><strong>{product.name}</strong><small>{product.category?.name || ''} · {Number(product.promotion?.price ?? product.price).toFixed(2)} ₪</small></span>
+                      {reason && <em>{reason}</em>}
+                    </label>
+                  );
+                })}
+                {!rows.length && <p className="empty-orders">לא נמצאו מוצרים.</p>}
+              </div>
+              {dealError && <p className="error-banner" role="alert">{dealError}</p>}
+              <div className="product-modal-actions">
+                <button type="button" className="modal-cancel-btn" disabled={dealBusy} onClick={() => setDealModalOpen(false)}>ביטול</button>
+                <button type="submit" className="primary-btn" disabled={dealBusy || isShabbatClosed || invalid}>{dealBusy ? 'שומר…' : dealForm.id ? 'שמירת שינויים' : 'שמירת המבצע'}</button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
       {productModalOpen && (
         <div className="product-modal-backdrop" onClick={() => !productBusy && setProductModalOpen(false)}>
           <form className="product-modal" onSubmit={saveProduct} onClick={(event) => event.stopPropagation()}>

@@ -1,4 +1,5 @@
-import { offerLabel, priceCart, priceLine, validOrderQuantity, PRICE_REVIEW_MESSAGE } from '../../shared/bundle-pricing.mjs';
+import { offerLabel, validOrderQuantity, PRICE_REVIEW_MESSAGE } from '../../shared/bundle-pricing.mjs';
+import { priceCartWithDeals, dealForProduct } from '../../shared/deal-pricing.mjs';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Phone, ShoppingCart, RefreshCw, UserRound, LogOut, Sparkles, WifiOff, MapPin, Truck } from 'lucide-react';
 import Catalog from './Catalog';
@@ -22,6 +23,11 @@ function getStoredOrderIds() {
 function getStoredCustomerToken() {
   try { return localStorage.getItem('haruzim-customer-token') || ''; } catch { return ''; }
 }
+
+const dealLabelOf = (deals, productId) => {
+  const deal = dealForProduct(deals, productId);
+  return deal ? `${deal.quantity} ב־${Number(deal.price).toFixed(2)}₪` : '';
+};
 
 const defaultCustomer = {
   name: '',
@@ -50,6 +56,7 @@ function App() {
     return () => observer.disconnect();
   }, []);
   const [products, setProducts] = useState([]);
+  const [deals, setDeals] = useState([]);
   const [featuredProduct, setFeaturedProduct] = useState(null);
   const [categories, setCategories] = useState([]);
   const [activeCategory, setActiveCategory] = useState('all');
@@ -97,6 +104,7 @@ function App() {
       const categoryData = await categoriesRes.json();
       const featuredData = await featuredRes.json();
       setProducts(catalogData.products || []);
+      setDeals(Array.isArray(catalogData.deals) ? catalogData.deals : []);
       setCategories(categoryData.categories || []);
       setFeaturedProduct(featuredData.product || null);
     } catch (error) {
@@ -110,6 +118,15 @@ function App() {
   useEffect(() => {
     fetchCatalog();
   }, [fetchCatalog]);
+
+  const fetchDeals = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE}/deals`);
+      if (!response.ok) return;
+      const data = await response.json();
+      if (Array.isArray(data?.deals)) setDeals(data.deals);
+    } catch { /* keep the last known deals; checkout still re-prices on the server */ }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -208,10 +225,11 @@ function App() {
     setOrders([]);
   };
 
-  const cartTotal = useMemo(
-    () => priceCart(cart) / 100,
-    [cart]
+  const cartPricing = useMemo(
+    () => priceCartWithDeals(cart, deals),
+    [cart, deals]
   );
+  const cartTotal = cartPricing.subtotalCents / 100;
 
   const addToCart = (product, requestedQuantity = 1) => {
     const quantity = Number(requestedQuantity);
@@ -294,17 +312,28 @@ function App() {
         return false;
       }
       const currentById = new Map(quote.map((item) => [String(item.productId), item]));
-      const priceChanged = cart.some((item) => {
-        const current = currentById.get(item.productId);
-        const shown = priceLine(item, item.quantity);
-        return !current || current.unitType !== item.unitType || current.unitPrice !== shown.unitPrice || current.totalCents !== shown.totalCents
-          || offerLabel(item) !== offerLabel({ ...item, price: current.unitPrice, bundlePromotion: current.bundlePromotion, unitType: current.unitType });
-      });
+      // Deals are priced on the whole cart, so the quote is checked as one total
+      // when the server reports it. An older API without that field falls back to
+      // the per-line comparison this screen used before deals existed.
+      const serverSubtotal = data.subtotalCents;
+      const priceChanged = Number.isSafeInteger(serverSubtotal)
+        ? serverSubtotal !== priceCartWithDeals(cart, deals).subtotalCents
+          || cart.some((item) => {
+            const current = currentById.get(item.productId);
+            return !current || current.unitType !== item.unitType || current.unitPrice !== item.price;
+          })
+        : cart.some((item) => {
+          const current = currentById.get(item.productId);
+          if (!current || current.unitType !== item.unitType) return true;
+          const local = priceCartWithDeals([item], []).lines[0];
+          return current.unitPrice !== local.unitPrice || current.totalCents !== local.totalCents;
+        });
       if (forceReview || priceChanged) {
         setCart((previous) => previous.map((item) => {
           const current = currentById.get(item.productId);
           return current ? { ...item, price: current.unitPrice, bundlePromotion: current.bundlePromotion, unitType: current.unitType, stockQuantity: current.stockQuantity } : item;
         }));
+        await fetchDeals();
         setCheckoutResult({ ok: false, message: PRICE_REVIEW_MESSAGE });
         return false;
       }
@@ -349,7 +378,7 @@ function App() {
         headers: { 'Content-Type': 'application/json', ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
         body: JSON.stringify({
           customer,
-          expectedTotalCents: priceCart(cart),
+          expectedTotalCents: priceCartWithDeals(cart, deals).subtotalCents,
           ...(options.paymentMethod === 'credit' ? { paymentMethod: 'credit', creditCredentials: options.creditCredentials } : {}),
           items: cart.map((item) => ({ productId: item.productId, quantity: item.quantity }))
         })
@@ -481,6 +510,7 @@ function App() {
               {featuredProduct.promotion?.price != null && <span className="price-old">{Number(featuredProduct.price).toFixed(2)}₪</span>}
               {featuredProduct.promotion?.price != null && <span className="promo">מבצע</span>}
               {offerLabel(featuredProduct) && <span className="promo bundle-offer">{offerLabel(featuredProduct)}</span>}
+              {dealForProduct(deals, featuredProduct._id) && <span className="promo deal-offer">{dealLabelOf(deals, featuredProduct._id)}</span>}
             </div>
             <div className="buy-row">
               <div className="qty-stepper" role="group" aria-label="בחירת כמות">
@@ -534,7 +564,7 @@ function App() {
                 <button className="primary-btn" type="button" onClick={fetchCatalog}>נסה שוב</button>
               </section>
             ) : (
-              <Catalog categories={categories} products={products} activeCategory={activeCategory} setActiveCategory={setActiveCategory} onSelectProduct={(product) => { setSelectedProduct(product); setSelectedProductQuantity('1'); }} onAddToCart={addToCart} isShabbatBlocked={isShabbatBlocked} />
+              <Catalog categories={categories} products={products} deals={deals} activeCategory={activeCategory} setActiveCategory={setActiveCategory} onSelectProduct={(product) => { setSelectedProduct(product); setSelectedProductQuantity('1'); }} onAddToCart={addToCart} isShabbatBlocked={isShabbatBlocked} />
             )}
           </>
         )}
@@ -542,6 +572,7 @@ function App() {
         <Cart
           panelRef={setCartElement}
           cart={cart}
+          deals={deals}
           stockIssue={stockIssue}
           priceReview={checkoutResult?.message === PRICE_REVIEW_MESSAGE ? PRICE_REVIEW_MESSAGE : null}
           onChangeQuantity={updateQuantity}
@@ -611,6 +642,7 @@ function App() {
               <span>{selectedProduct.active === false ? 'חסר במלאי' : 'זמין להזמנה'}</span>
             </div>
             {offerLabel(selectedProduct) && <p><span className="promo bundle-offer">{offerLabel(selectedProduct)}</span></p>}
+            {dealForProduct(deals, selectedProduct._id) && <p><span className="promo deal-offer">{dealLabelOf(deals, selectedProduct._id)} · אפשר לערבב עם מוצרים אחרים במבצע</span></p>}
             <label className="catalog-quantity-control"><span>{selectedProduct.unitType === 'weight' ? 'כמות בק״ג' : 'כמות ביחידות'}</span><input type="number" min={selectedProduct.unitType === 'weight' ? '0.001' : '1'} step={selectedProduct.unitType === 'weight' ? '0.001' : '1'} value={selectedProductQuantity} max="1000" onChange={(event) => setSelectedProductQuantity(event.target.value)} /></label>
             <button className="primary-btn full" type="button" disabled={isShabbatBlocked || selectedProduct.active === false || !validOrderQuantity(selectedProductQuantity, selectedProduct.unitType)} onClick={() => { addToCart(selectedProduct, selectedProductQuantity); setSelectedProduct(null); }}>
               הוסף לעגלה

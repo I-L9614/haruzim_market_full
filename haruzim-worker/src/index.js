@@ -1,4 +1,5 @@
-import { groupOrderItems, validOrderQuantity, priceLine, expectedPriceMatches, PRICE_REVIEW_MESSAGE, validateBundle, productUpdate } from '../../shared/bundle-pricing.mjs';
+import { groupOrderItems, validOrderQuantity, PRICE_REVIEW_MESSAGE, validateBundle, productUpdate } from '../../shared/bundle-pricing.mjs';
+import { priceCartWithDeals, expectedCartMatches, validateDealInput, dealSavings, dealLabel } from '../../shared/deal-pricing.mjs';
 import { creditKey, validSecret, publicAccount, changeBalance, deliverCredit, problem } from './credit.js';
 import { Hono } from 'hono';
 import { acquireDb, isValidObjectId, startSession } from './db.js';
@@ -250,13 +251,35 @@ app.get('/api/shabbat/status', async (c) => {
   return c.json({ success: true, ...status });
 });
 
+// Customer-facing shape of a mixed-product deal. The manager-only name never
+// leaves the admin API; the storefront shows the quantity and price label only.
+function publicDeal(deal) {
+  return {
+    id: String(deal._id), unitType: deal.unitType === 'weight' ? 'weight' : 'units',
+    quantity: deal.quantity, price: deal.price, repeat: deal.repeat !== false,
+    minAmount: deal.minAmount ?? null, minScope: deal.minScope || 'include',
+    products: (deal.products || []).map(String), label: dealLabel(deal)
+  };
+}
+
+async function activePublicDeals(Deal) {
+  const deals = await Deal.find({ active: true }).sort({ createdAt: 1, _id: 1 }).lean();
+  return deals.map(publicDeal);
+}
+
 app.get('/api/catalog', async (c) => {
-  const { Product } = c.get('db').models;
+  const { Product, Deal } = c.get('db').models;
   const filter = { active: true };
   if (c.req.query('category')) filter.category = c.req.query('category');
   if (c.req.query('search')) filter.$text = { $search: c.req.query('search') };
   const products = await Product.find(filter).populate('category', 'name slug').sort({ name: 1 });
-  return c.json({ products: products.map((product) => withEffectiveImage(c, product)) });
+  const deals = await activePublicDeals(Deal);
+  return c.json({ products: products.map((product) => withEffectiveImage(c, product)), deals });
+});
+
+app.get('/api/deals', async (c) => {
+  const { Deal } = c.get('db').models;
+  return c.json({ deals: await activePublicDeals(Deal) });
 });
 
 app.get('/api/categories', async (c) => {
@@ -547,12 +570,12 @@ async function getProductAlternatives(Product, product, limit = 3) {
 
 async function validateCartStock(models, items) {
   const safeItems = groupOrderItems(items, isValidObjectId);
-  if (!safeItems) return { valid: false, unavailable: [], validItems: [] };
-  const { Product } = models;
+  if (!safeItems) return { valid: false, unavailable: [], validItems: [], deals: [] };
+  const { Product, Deal } = models;
   const populated = await Product.find({ _id: { $in: safeItems.map((item) => item.productId) }, active: true }).lean();
   const byId = new Map(populated.map((product) => [String(product._id), product]));
   const unavailable = [];
-  const validItems = [];
+  const lines = [];
 
   for (const item of safeItems) {
     const productId = item.productId;
@@ -566,13 +589,23 @@ async function validateCartStock(models, items) {
       unavailable.push({ productId: item.productId, requested: requestedQty || 0, available: product.stockQuantity, alternatives: await getProductAlternatives(Product, product) });
       continue;
     }
-    const pricing = priceLine(product, requestedQty);
-    validItems.push({
-      productId: product._id, quantity: requestedQty, name: product.name,
-      unitType: product.unitType || 'units', ...pricing, stockQuantity: product.stockQuantity
+    lines.push({
+      productId: String(product._id), name: product.name, quantity: requestedQty,
+      unitType: product.unitType || 'units', price: product.price,
+      promotion: product.promotion, bundlePromotion: product.bundlePromotion,
+      stockQuantity: product.stockQuantity
     });
   }
-  return { valid: unavailable.length === 0, unavailable, validItems };
+
+  const dealDocs = await Deal.find({ active: true }).sort({ createdAt: 1, _id: 1 }).lean();
+  const priced = priceCartWithDeals(lines, dealDocs);
+  const validItems = priced.lines.map((line) => ({
+    productId: line.productId, quantity: line.quantity, name: line.name, unitType: line.unitType,
+    unitPrice: line.unitPrice, totalCents: line.totalCents, total: line.total,
+    bundles: line.bundles, remainder: line.remainder, bundlePromotion: line.bundlePromotion,
+    dealUnits: line.dealUnits || 0, deal: line.deal || null, stockQuantity: line.stockQuantity
+  }));
+  return { valid: unavailable.length === 0, unavailable, validItems, deals: priced.deals, subtotalCents: priced.subtotalCents, priced };
 }
 
 app.post('/api/checkout/validate', validateLimit, shabbatGuard, async (c) => {
@@ -580,7 +613,8 @@ app.post('/api/checkout/validate', validateLimit, shabbatGuard, async (c) => {
   const validation = await validateCartStock(c.get('db').models, body.items);
   return c.json({
     valid: validation.valid, stock_issue: !validation.valid,
-    missingItems: validation.unavailable, alternatives: validation.unavailable, validItems: validation.validItems
+    missingItems: validation.unavailable, alternatives: validation.unavailable,
+    validItems: validation.validItems, deals: validation.deals, subtotalCents: validation.subtotalCents
   }, validation.valid ? 200 : 400);
 });
 
@@ -646,16 +680,31 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
         const authorized = await CreditAccount.updateOne({ _id: creditAccount._id, active: true, passwordHash: creditAccount.passwordHash }, { $inc: { version: 1 } }, { session });
         if (authorized.matchedCount !== 1) throw problem('פרטי ההקפה השתנו. יש להזין אותם מחדש.', 401);
       }
+      const { Deal } = c.get('db').models;
       const products = await Product.find({ _id: { $in: items.map((item) => item.productId) }, active: true }).session(session);
       const byId = new Map(products.map((product) => [String(product._id), product]));
-      const orderItems = [];
-      const pricedLines = [];
+      const cartLines = [];
       for (const item of items) {
         const product = byId.get(String(item.productId));
         const quantity = Number(item.quantity);
         if (!product || !validOrderQuantity(quantity, product.unitType) || (product.unitType !== 'weight' && item.hasFractional)) {
           throw Object.assign(new Error('OUT_OF_STOCK'), { status: 409 });
         }
+        cartLines.push({
+          productId: String(product._id), name: product.name, quantity,
+          unitType: product.unitType || 'units', price: product.price,
+          promotion: product.promotion, bundlePromotion: product.bundlePromotion
+        });
+      }
+      // Multi-product deals are priced on the whole cart, inside the same
+      // transaction, so a stale client quote cannot slip through.
+      const dealDocs = await Deal.find({ active: true }).sort({ createdAt: 1, _id: 1 }).session(session).lean();
+      const priced = priceCartWithDeals(cartLines, dealDocs);
+      if (!expectedCartMatches(expectedTotalCents, priced)) throw new Error('PRICE_REVIEW');
+      const orderItems = [];
+      for (const line of priced.lines) {
+        const product = byId.get(String(line.productId));
+        const quantity = Number(line.quantity);
         // Availability is controlled only by active. Keep positive-stock
         // bookkeeping without blocking orders or allowing negative counts.
         const stockDeducted = product.stockQuantity == null ? 0 : Math.min(Math.max(0, product.stockQuantity), quantity);
@@ -663,14 +712,20 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
           product.stockQuantity = Math.max(0, Math.round((product.stockQuantity - stockDeducted) * 1000000) / 1000000);
           await product.save({ session });
         }
-        const pricing = priceLine(product, quantity);
-        pricedLines.push(pricing);
-        const { unitPrice, total, bundles, bundlePromotion } = pricing;
-        const bundleApplied = bundles ? { quantity: bundlePromotion.quantity, price: bundlePromotion.price, bundles } : undefined;
-        orderItems.push({ product: product._id, name: product.name, unitType: product.unitType || 'units', quantity, unitPrice, total, bundleApplied, stockDeducted });
+        const bundleApplied = line.bundles ? { quantity: line.bundlePromotion.quantity, price: line.bundlePromotion.price, bundles: line.bundles } : undefined;
+        const dealApplied = line.deal && line.dealUnits
+          ? { deal: line.deal.id, name: line.deal.name, unitType: line.deal.unitType || 'units', quantity: line.deal.quantity, price: line.deal.price, units: line.dealUnits }
+          : undefined;
+        orderItems.push({
+          product: product._id, name: product.name, unitType: line.unitType, quantity,
+          unitPrice: line.unitPrice, total: line.total, bundleApplied, dealApplied, stockDeducted
+        });
       }
-      if (!expectedPriceMatches(expectedTotalCents, pricedLines)) throw new Error('PRICE_REVIEW');
-      const subtotal = pricedLines.reduce((sum, item) => sum + item.totalCents, 0) / 100;
+      const subtotal = priced.subtotalCents / 100;
+      const orderDeals = priced.deals.length ? priced.deals.map((deal) => ({
+        deal: deal.id, name: deal.name, unitType: deal.unitType || 'units', quantity: deal.quantity, price: deal.price,
+        groups: deal.groups, saved: deal.savedCents / 100
+      })) : undefined;
       const userUpdate = { $set: { name: normalizedCustomer.name }, $addToSet: { addresses: normalizedCustomer.address } };
       let user;
       if (customerUser) {
@@ -682,6 +737,7 @@ app.post('/api/checkout', checkoutLimit, shabbatGuard, optionalCustomerAuth, asy
       }
       [createdOrder] = await Order.create([{
         user: user._id, items: orderItems, customer: normalizedCustomer, subtotal, total: subtotal,
+        ...(orderDeals ? { deals: orderDeals } : {}),
         status: creditAccount ? 'pending' : 'pending_payment', payment: { provider: creditAccount ? 'credit' : 'offline', status: 'pending' }, fulfillment: { status: 'pending' }, ...(creditAccount ? { credit: { account: creditAccount._id, name: creditAccount.name } } : {})
       }], { session });
     });
@@ -1066,6 +1122,9 @@ const updateProductHandler = async (c) => {
   if (!previous) return c.json({ error: 'PRODUCT_NOT_FOUND', message: 'המוצר לא נמצא.' }, 404);
   const validated = validateProductInput((await readBody(c)) || {}, previous.bundlePromotion);
   if (validated.error) return c.json({ error: 'INVALID_PRODUCT', message: validated.error }, 400);
+  if (validated.value.bundlePromotion && await c.get('db').models.Deal.exists({ active: true, products: previous._id, unitType: validated.value.unitType || 'units' })) {
+    return c.json({ error: 'PRODUCT_IN_DEAL', message: 'המוצר נמצא במבצע משולב. כדי לתת לו מבצע כמות משלו, קודם מוציאים אותו מהמבצע המשולב.' }, 409);
+  }
   const categoryExists = await Category.exists({ _id: validated.value.category, active: true });
   if (!categoryExists) return c.json({ error: 'INVALID_CATEGORY', message: 'הקטגוריה אינה קיימת או אינה פעילה.' }, 400);
   const update = productUpdate(validated.value);
@@ -1088,6 +1147,88 @@ app.delete('/api/admin/products/:id', requireAuth, adminOnly, shabbatGuard, asyn
   const product = await Product.findByIdAndUpdate(c.req.param('id'), { $set: { active: false } }, { new: true, runValidators: true }).populate('category', 'name slug');
   if (!product) return c.json({ error: 'PRODUCT_NOT_FOUND', message: 'המוצר לא נמצא.' }, 404);
   return c.json({ product, message: 'המוצר הוסר מהחנות. נתוני הזמנות קודמות נשמרו.' });
+});
+
+// ---------- multi-product deals (manager screen) ----------
+async function dealsHolding(models, productIds, selfId) {
+  const filter = { active: true, products: { $in: productIds } };
+  if (selfId) filter._id = { $ne: selfId };
+  return models.Deal.find(filter).select('name quantity price').lean();
+}
+
+async function validateDealBody(models, body, selfId) {
+  const parsed = validateDealInput(body);
+  if (parsed.error) return { error: parsed.error };
+  const { Product } = models;
+  const products = await Product.find({ _id: { $in: parsed.value.products } }).select('name price promotion unitType bundlePromotion active').lean();
+  if (products.length !== parsed.value.products.length) return { error: 'אחד המוצרים שנבחרו לא נמצא.' };
+  const mismatched = products.find((product) => (product.unitType || 'units') !== parsed.value.unitType);
+  if (mismatched) {
+    return {
+      error: parsed.value.unitType === 'weight'
+        ? `"${mismatched.name}" נמכר ביחידות ולא יכול להיכנס למבצע לפי משקל. מבצע הוא או ביחידות או בק״ג, לא מעורב.`
+        : `"${mismatched.name}" נמכר לפי משקל ולא יכול להיכנס למבצע לפי יחידות. מבצע הוא או ביחידות או בק״ג, לא מעורב.`
+    };
+  }
+  const withBundle = products.find((product) => product.bundlePromotion);
+  if (withBundle) return { error: `"${withBundle.name}" כבר במבצע כמות משלו. צריך להסיר את המבצע האישי שלו לפני שהוא נכנס למבצע משולב.` };
+  const conflicts = await dealsHolding(models, parsed.value.products, selfId);
+  if (conflicts.length) {
+    return { error: `חלק מהמוצרים כבר במבצע אחר (${conflicts.map((deal) => deal.name || dealLabel(deal)).join(', ')}). מוצר יכול להיות במבצע אחד בלבד.`, conflict: true };
+  }
+  const savings = dealSavings(products.map((product) => ({ price: product.promotion?.price ?? product.price, unitType: product.unitType })), parsed.value.quantity, parsed.value.price, parsed.value.unitType);
+  if (!savings.ok) {
+    return {
+      error: savings.reason === 'not-enough-products'
+        ? `המבצע צריך לכלול לפחות ${parsed.value.quantity} מוצרים זמינים.`
+        : `המבצע לא חוסך כסף: ${parsed.value.quantity} היחידות הזולות ביותר עולות ${(savings.cheapestCents / 100).toFixed(2)} ₪.`
+    };
+  }
+  return { value: parsed.value, products };
+}
+
+app.get('/api/admin/deals', requireAuth, adminOnly, async (c) => {
+  const { Deal, Product } = c.get('db').models;
+  const deals = await Deal.find({}).sort({ active: -1, createdAt: -1 }).lean();
+  const ids = [...new Set(deals.flatMap((deal) => (deal.products || []).map(String)))];
+  const products = await Product.find({ _id: { $in: ids } }).select('name price promotion unitType active').populate('category', 'name').lean();
+  const byId = new Map(products.map((product) => [String(product._id), product]));
+  return c.json({
+    deals: deals.map((deal) => ({
+      ...deal, id: String(deal._id), label: dealLabel(deal),
+      products: (deal.products || []).map((id) => {
+        const product = byId.get(String(id));
+        return product ? { ...withEffectiveImage(c, product), id: String(product._id) } : { id: String(id), name: 'מוצר שהוסר', missing: true };
+      })
+    }))
+  });
+});
+
+app.post('/api/admin/deals', requireAuth, adminOnly, shabbatGuard, async (c) => {
+  const models = c.get('db').models;
+  const validated = await validateDealBody(models, (await readBody(c)) || {});
+  if (validated.error) return c.json({ error: 'INVALID_DEAL', message: validated.error, conflict: !!validated.conflict }, validated.conflict ? 409 : 400);
+  const deal = await models.Deal.create({ ...validated.value, createdBy: String(c.get('user').id), updatedBy: String(c.get('user').id) });
+  return c.json({ deal: { ...deal.toObject(), id: String(deal._id), label: dealLabel(deal) }, message: 'המבצע נשמר.' }, 201);
+});
+
+app.put('/api/admin/deals/:id', requireAuth, adminOnly, shabbatGuard, async (c) => {
+  if (!isValidObjectId(c.req.param('id'))) return c.json({ error: 'INVALID_DEAL_ID', message: 'מזהה המבצע אינו תקין.' }, 400);
+  const models = c.get('db').models;
+  const existing = await models.Deal.findById(c.req.param('id')).lean();
+  if (!existing) return c.json({ error: 'DEAL_NOT_FOUND', message: 'המבצע לא נמצא.' }, 404);
+  const validated = await validateDealBody(models, (await readBody(c)) || {}, existing._id);
+  if (validated.error) return c.json({ error: 'INVALID_DEAL', message: validated.error, conflict: !!validated.conflict }, validated.conflict ? 409 : 400);
+  const deal = await models.Deal.findByIdAndUpdate(existing._id, { $set: { ...validated.value, updatedBy: String(c.get('user').id) } }, { new: true, runValidators: true });
+  return c.json({ deal: { ...deal.toObject(), id: String(deal._id), label: dealLabel(deal) }, message: 'המבצע עודכן.' });
+});
+
+app.delete('/api/admin/deals/:id', requireAuth, adminOnly, shabbatGuard, async (c) => {
+  if (!isValidObjectId(c.req.param('id'))) return c.json({ error: 'INVALID_DEAL_ID', message: 'מזהה המבצע אינו תקין.' }, 400);
+  const models = c.get('db').models;
+  const deal = await models.Deal.findByIdAndUpdate(c.req.param('id'), { $set: { active: false, updatedBy: String(c.get('user').id) } }, { new: true });
+  if (!deal) return c.json({ error: 'DEAL_NOT_FOUND', message: 'המבצע לא נמצא.' }, 404);
+  return c.json({ deal: { ...deal.toObject(), id: String(deal._id) }, message: 'המבצע הוסר מהחנות.' });
 });
 
 app.post('/api/admin/catalog/categories', requireAuth, adminOnly, shabbatGuard, async (c) => {

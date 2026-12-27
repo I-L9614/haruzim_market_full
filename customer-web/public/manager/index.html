@@ -124,6 +124,7 @@
         <button type="button" data-page="orders"><span class="sector-icon"><span class="nav-glyph" data-glyph="orders"></span></span><span class="sector-copy"><strong>הזמנות והיסטוריה</strong><small>פתוחות, תשלום, משלוח ומסירה</small></span><i></i></button>
         <button type="button" data-page="inventory"><span class="sector-icon"><span class="nav-glyph" data-glyph="inventory"></span></span><span class="sector-copy"><strong>מלאי ומוצרים</strong><small>תמונות, חיפוש, מחיר, כמות וזמינות</small></span><i></i></button>
         <button type="button" data-page="credit"><span class="sector-icon"><span class="nav-glyph" data-glyph="credit"></span></span><span class="sector-copy"><strong>לקוחות בהקפה</strong><small>חשבונות, יתרות והיסטוריה</small></span><i></i></button>
+        <button type="button" data-page="deals"><span class="sector-icon"><span class="nav-glyph" data-glyph="deals"></span></span><span class="sector-copy"><strong>מבצעים</strong><small>כמה מוצרים ביחד במחיר אחד</small></span><i></i></button>
       </div>
       <h3 class="sector-heading">מערכת והרשאות</h3>
       <div class="sector-group secondary-sectors">
@@ -209,6 +210,57 @@
       <div id="inventoryList"></div>
       <button class="btn btn-outline" id="moreProducts" type="button" hidden>הצגת מוצרים נוספים</button>
     </section>
+    <section data-pane="deals" hidden aria-labelledby="dealsTitle">
+      <div class="pane-heading"><div><p>תמחור ומכירות</p><h2 id="dealsTitle">מבצעים</h2><small>כמה מוצרים ביחד במחיר אחד</small></div><button class="btn inventory-add" id="dealNew" type="button" aria-controls="dealEditor">＋ מבצע חדש</button></div>
+      <div class="pane-notice" id="dealsNotice" role="status" hidden></div>
+      <div id="dealsList"><p class="card empty">טוען מבצעים…</p></div>
+
+      <section class="card deal-editor" id="dealEditor" hidden aria-labelledby="dealEditorTitle">
+        <h3 id="dealEditorTitle">מבצע חדש</h3>
+        <div class="deal-steps">
+          <div class="deal-step-row"><b id="dealStepLabel">שלב 1 מתוך 2 · בחירת מוצרים</b><span id="dealStepHint">הבא: תנאים ומחיר</span></div>
+          <span class="deal-track"><i id="dealStepBar"></i></span>
+        </div>
+
+        <div id="dealStepProducts">
+          <div class="deal-seg deal-unittype" id="dealUnitType" role="group" aria-label="סוג המבצע">
+            <button type="button" data-unittype="units" aria-pressed="true">לפי יחידות</button>
+            <button type="button" data-unittype="weight" aria-pressed="false">לפי משקל (ק״ג)</button>
+          </div>
+          <label>שם המבצע <span class="deal-optional">(לא חובה, לא מוצג ללקוח)</span><input id="dealName" type="text" maxlength="60" placeholder="לדוגמה: רטבים נבחרים"></label>
+          <h4>מוצרים במבצע <span id="dealCount">0 נבחרו</span></h4>
+          <input id="dealSearch" type="search" placeholder="חיפוש מוצר לפי שם" aria-label="חיפוש מוצר להוספה למבצע">
+          <div class="deal-filters"><select id="dealCategory" aria-label="הוספת קטגוריה שלמה"><option value="">הוספת קטגוריה שלמה…</option></select></div>
+          <div id="dealProducts" class="deal-products"></div>
+        </div>
+
+        <div id="dealStepTerms" hidden>
+          <div class="deal-summary" id="dealSummary"></div>
+          <div class="two">
+            <label><span id="dealQuantityLabel">כמות במבצע</span><input id="dealQuantity" type="number" min="2" max="100" step="1" inputmode="numeric" value="3"></label>
+            <label>מחיר כולל למבצע (₪)<input id="dealPrice" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal"></label>
+          </div>
+          <div class="deal-calc" id="dealCalc" aria-live="polite">בחרו מוצרים, כמות ומחיר כדי לראות את החישוב.</div>
+          <div class="deal-switch">
+            <button type="button" class="switch" id="dealRepeat" role="switch" aria-checked="true"><span></span></button>
+            <div><b>כפל מבצעים</b><small id="dealRepeatHelp">פועל: 6 יחידות ב־20 ₪, כלומר פעמיים. כבוי: רק 3 במבצע, והשאר במחיר רגיל.</small></div>
+          </div>
+          <label>מינימום קנייה (₪) <span class="deal-optional">(לא חובה)</span><input id="dealMin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="ללא מינימום"></label>
+          <div class="deal-seg" id="dealMinScope" role="group" aria-label="חישוב המינימום">
+            <button type="button" data-scope="include" aria-pressed="true">כולל מוצרי המבצע</button>
+            <button type="button" data-scope="exclude" aria-pressed="false">בנוסף למוצרים אחרים</button>
+          </div>
+        </div>
+
+        <div class="deal-editor-actions">
+          <button class="icon-btn" id="dealBack" type="button" hidden>→ חזרה למוצרים</button>
+          <button class="btn" id="dealNext" type="button">הבא: תנאים ומחיר</button>
+          <button class="btn" id="dealSave" type="button" hidden>שמירת המבצע</button>
+          <button class="icon-btn" id="dealCancel" type="button">ביטול</button>
+        </div>
+      </section>
+    </section>
+
     <section data-pane="orders" hidden aria-labelledby="ordersTitle">
       <div class="pane-heading"><div><p>טיפול בחנות</p><h2 id="ordersTitle">הזמנות <span class="live"><span class="live-dot" id="liveDot"></span>עדכון חי</span></h2></div><button class="icon-btn" id="refreshBtn" type="button">רענון</button></div>
       <div class="order-filters" aria-label="סינון הזמנות" role="group">
@@ -234,10 +286,11 @@
       <button type="button" data-page="dashboard"><span aria-hidden="true" class="nav-glyph" data-glyph="dashboard"></span>לוח בקרה</button>
       <button type="button" data-page="orders"><span aria-hidden="true" class="nav-glyph" data-glyph="orders"></span>הזמנות</button>
       <button type="button" data-page="inventory"><span aria-hidden="true" class="nav-glyph" data-glyph="inventory"></span>מלאי</button>
-      <button type="button" data-page="credit"><span aria-hidden="true" class="nav-glyph" data-glyph="credit"></span>בהקפה</button>
+      <button type="button" data-page="deals"><span aria-hidden="true" class="nav-glyph" data-glyph="deals"></span>מבצעים</button>
       <button type="button" id="moreNav" aria-expanded="false" aria-controls="navSheet"><span aria-hidden="true" class="nav-glyph" data-glyph="more"></span>עוד</button>
     </nav>
     <div id="navSheet" class="nav-sheet" hidden>
+      <button type="button" data-page="credit">לקוחות בהקפה</button>
       <button type="button" data-page="connection">חיבור והתראות</button>
       <button type="button" data-page="managers" id="staffNav" hidden>ניהול מנהלים</button>
     </div>

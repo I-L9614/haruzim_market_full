@@ -4,7 +4,7 @@
   const role = location.hash.includes('manager') ? 'manager' : 'admin';
   const isClosed = location.hash.includes('closed');
   let signedIn = true, sequence = 2000;
-  const state = { calls: [], role, productUploads: 0 };
+  const state = { calls: [], role, productUploads: 0, deals: [] };
   window.reviewFixture = state;
   const categories = [{ _id: id(10), name: 'פירות יבשים' }, { _id: id(11), name: 'אגוזים ופיצוחים' }, { _id: id(12), name: 'מזווה' }];
   const products = [
@@ -80,6 +80,19 @@
     if (path === '/api/admin/catalog/featured-product') {
       if (write) featuredId = body.productId;
       return reply({productId: featuredId});
+    }
+    if (path === '/api/admin/deals') {
+      if (!write) return reply({ deals: state.deals });
+      const deal = { id: id(++sequence), name: body.name || '', unitType: body.unitType || 'units', quantity: Number(body.quantity), price: Number(body.price), repeat: body.repeat !== false, minAmount: body.minAmount ?? null, minScope: body.minScope || 'include', active: true, label: `${body.quantity} ב־${Number(body.price).toFixed(2)} ₪`, products: (body.products || []).map((productId) => products.find((product) => product._id === productId)).filter(Boolean) };
+      state.deals.push(deal);
+      return reply({ deal, message: 'המבצע נשמר.' }, 201);
+    }
+    if (path.startsWith('/api/admin/deals/')) {
+      const target = state.deals.find((deal) => deal.id === path.split('/').at(-1));
+      if (!target) return fail('המבצע לא נמצא.', 404);
+      if (method === 'DELETE') { target.active = false; return reply({ deal: target }); }
+      Object.assign(target, { name: body.name ?? target.name, unitType: body.unitType ?? target.unitType, quantity: body.quantity ?? target.quantity, price: body.price ?? target.price, active: body.active ?? target.active });
+      return reply({ deal: target, message: 'המבצע עודכן.' });
     }
     if (path === '/api/admin/images') { state.productUploads++; return reply({imageId: id(++sequence)}, 201); }
     if (path === '/api/admin/managers') {
