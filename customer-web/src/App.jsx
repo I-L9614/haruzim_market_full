@@ -6,6 +6,7 @@ import Catalog from './Catalog';
 import Cart from './Cart';
 import Checkout from './Checkout';
 import CustomerAuthModal from './CustomerAuthModal';
+import ProductDetailsModal from './ProductDetailsModal';
 import { apiFetch, apiErrorMessage, parseJson } from './apiError';
 import OrderConfirmation from './OrderConfirmation';
 
@@ -82,6 +83,15 @@ function App() {
   });
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [reorderNotice, setReorderNotice] = useState('');
+  const [announcement, setAnnouncement] = useState('');
+  const appShellRef = useRef(null);
+  const anyDialogOpen = showAuthModal || Boolean(selectedProduct);
+
+  // Screen readers hear the result of an action that only changes the page visually.
+  const announce = (message) => {
+    setAnnouncement('');
+    window.setTimeout(() => setAnnouncement(message), 80);
+  };
 
   const fetchCatalog = useCallback(async () => {
     setLoading(true);
@@ -235,6 +245,7 @@ function App() {
     const quantity = Number(requestedQuantity);
     if (isShabbatBlocked || submitInFlight.current || !validOrderQuantity(quantity, product.unitType)) return;
     if (product.active === false) return;
+    announce(`נוסף לעגלה: ${product.name}, ${quantity} ${product.unitType === 'weight' ? 'ק״ג' : 'יחידות'}.`);
     setCart((prev) => {
       const existing = prev.find((item) => item.productId === String(product._id));
       if (existing) {
@@ -480,7 +491,8 @@ function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" ref={appShellRef} inert={anyDialogOpen ? '' : undefined}>
+      <a className="skip-link" href="#main-content">דילוג לתוכן הראשי</a>
       <header className="topbar">
         <div className="brand-lockup">
           <img src="/logo.png" alt="חרוזים מרקט" className="brand-logo" />
@@ -525,7 +537,7 @@ function App() {
         </section>
       )}
 
-      <main className="content-grid">
+      <main className="content-grid" id="main-content" tabIndex={-1}>
         {loading ? (
           <div className="catalog-panel loading-panel">
             <div className="panel-header">
@@ -625,7 +637,7 @@ function App() {
 
 <footer className="il-footer" aria-label="זכויות וקרדיט לפיתוח">
   <div className="il-footer__rights"><b>© 2026 חרוזים מרקט</b><br />כל הזכויות בתוכן שמורות לבעלי האתר.</div>
-  <div className="il-footer__links"><a className="il-footer__privacy" href="/privacy.html">מדיניות פרטיות</a><div className="il-footer__brand"><img src="/itamar-levi-symbol.svg" alt="" width="43" height="48" /><div><small>פיתוח האתר</small><strong>איתמר לוי</strong></div></div><span className="il-footer__dot" aria-hidden="true"></span><a className="il-footer__phone" href="tel:+972559479614" aria-label="התקשרות למפתח, איתמר לוי, 055-947-9614">055-947-9614</a></div>
+  <div className="il-footer__links"><a className="il-footer__privacy" href="/privacy.html">מדיניות פרטיות</a><a className="il-footer__accessibility" href="/accessibility.html">הצהרת נגישות</a><div className="il-footer__brand"><img src="/itamar-levi-symbol.svg" alt="" width="43" height="48" /><div><small>פיתוח האתר</small><strong>איתמר לוי</strong></div></div><span className="il-footer__dot" aria-hidden="true"></span><a className="il-footer__phone" href="tel:+972559479614" aria-label="התקשרות למפתח, איתמר לוי, 055-947-9614">055-947-9614</a></div>
 
 </footer>
       <button hidden={footerVisible || cartVisible} className="cart-fab" type="button" onClick={() => document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>
@@ -633,24 +645,19 @@ function App() {
       </button>
 
       {selectedProduct && (
-        <div className="modal-backdrop" onClick={() => setSelectedProduct(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3>{selectedProduct.name}</h3>
-            <p>{selectedProduct.description}</p>
-            <div className="modal-meta">
-              <span>{Number(selectedProduct.promotion?.price ?? selectedProduct.price).toFixed(2)}₪ {selectedProduct.unitType === 'weight' ? 'לק״ג' : 'ליחידה'}</span>
-              <span>{selectedProduct.active === false ? 'חסר במלאי' : 'זמין להזמנה'}</span>
-            </div>
-            {offerLabel(selectedProduct) && <p><span className="promo bundle-offer">{offerLabel(selectedProduct)}</span></p>}
-            {dealForProduct(deals, selectedProduct._id) && <p><span className="promo deal-offer">{dealLabelOf(deals, selectedProduct._id)} · אפשר לערבב עם מוצרים אחרים במבצע</span></p>}
-            <label className="catalog-quantity-control"><span>{selectedProduct.unitType === 'weight' ? 'כמות בק״ג' : 'כמות ביחידות'}</span><input type="number" min={selectedProduct.unitType === 'weight' ? '0.001' : '1'} step={selectedProduct.unitType === 'weight' ? '0.001' : '1'} value={selectedProductQuantity} max="1000" onChange={(event) => setSelectedProductQuantity(event.target.value)} /></label>
-            <button className="primary-btn full" type="button" disabled={isShabbatBlocked || selectedProduct.active === false || !validOrderQuantity(selectedProductQuantity, selectedProduct.unitType)} onClick={() => { addToCart(selectedProduct, selectedProductQuantity); setSelectedProduct(null); }}>
-              הוסף לעגלה
-            </button>
-          </div>
-        </div>
+        <ProductDetailsModal
+          product={selectedProduct}
+          quantity={selectedProductQuantity}
+          onQuantityChange={setSelectedProductQuantity}
+          onClose={() => setSelectedProduct(null)}
+          onAdd={addToCart}
+          isShabbatBlocked={isShabbatBlocked}
+          dealLabel={dealForProduct(deals, selectedProduct._id) ? `${dealLabelOf(deals, selectedProduct._id)} · אפשר לערבב עם מוצרים אחרים במבצע` : ''}
+          backgroundRef={appShellRef}
+        />
       )}
-      {showAuthModal && <CustomerAuthModal onClose={() => setShowAuthModal(false)} onAuthenticated={handleAuthenticated} />}
+      {showAuthModal && <CustomerAuthModal onClose={() => setShowAuthModal(false)} onAuthenticated={handleAuthenticated} backgroundRef={appShellRef} />}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert, Truck } from 'lucide-react';
 
 export default function Checkout({
@@ -11,6 +11,12 @@ export default function Checkout({
 }) {
   const [creditOpen, setCreditOpen] = useState(false);
   const [credentials, setCredentials] = useState({ name: '', password: '' });
+  const resultRef = useRef(null);
+
+  // A failed order has to be noticed without sight: move focus to the message.
+  useEffect(() => {
+    if (checkoutResult && !checkoutResult.ok) resultRef.current?.focus({ preventScroll: true });
+  }, [checkoutResult]);
   return (
     <>
       <section className="section-block checkout-form" id="checkout-details">
@@ -31,10 +37,10 @@ export default function Checkout({
           </div>
           <p className="offline-payment-note">לא מתבצע חיוב באתר. לאחר שליחת ההזמנה נציגי החנות יתקשרו לביצוע החיוב ולתיאום המשלוח.</p>
           <div className="checkout-submit-row">
-            <button className="credit-checkout-btn" type="button" disabled={isSubmitting || isShabbatBlocked} onClick={() => setCreditOpen(v => !v)} aria-expanded={creditOpen}>הזמנה בהקפה · ללקוחות מורשים</button>
+            <button className="credit-checkout-btn" type="button" disabled={isSubmitting || isShabbatBlocked} onClick={() => setCreditOpen(v => !v)} aria-expanded={creditOpen} aria-controls="credit-checkout-panel">הזמנה בהקפה · ללקוחות מורשים</button>
             <button className="primary-btn" type="button" onClick={event => { if (event.currentTarget.closest('form').reportValidity()) onSubmit(); }} disabled={isSubmitting || isShabbatBlocked}>{isShabbatBlocked ? 'הזמנות סגורות בשבת' : isSubmitting ? 'שולחים הזמנה…' : 'שליחת הזמנה לחנות'}</button>
           </div>
-          {creditOpen && <fieldset className="credit-checkout-panel">
+          {creditOpen && <fieldset className="credit-checkout-panel" id="credit-checkout-panel">
             <legend>הזמנה בהקפה</legend>
             <p>הזינו את השם והקוד שמנהל החנות הגדיר לכם. החוב יירשם רק לאחר מסירת ההזמנה ובהחלטת המנהל.</p>
             <label>שם לקוח להקפה<input value={credentials.name} maxLength={80} autoComplete="off" onChange={e => setCredentials(v => ({ ...v, name: e.target.value }))} /></label>
@@ -45,7 +51,7 @@ export default function Checkout({
       </section>
 
       {checkoutResult && (
-        <section className="success-box">
+        <section ref={resultRef} className={`success-box ${checkoutResult.ok ? '' : 'is-error'}`} role={checkoutResult.ok ? 'status' : 'alert'} aria-live={checkoutResult.ok ? 'polite' : 'assertive'} tabIndex={-1}>
           <div className={`success-head ${checkoutResult.ok ? '' : 'failure'}`}>
             {checkoutResult.ok ? <Check size={18} /> : <CircleAlert size={18} />}
             <span>{checkoutResult.ok ? 'הזמנה התקבלה' : 'ההזמנה לא הושלמה'}</span>

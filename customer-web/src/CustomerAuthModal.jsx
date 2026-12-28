@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleAlert, LockKeyhole, Mail, Phone, UserRound, X } from 'lucide-react';
 import { apiFetch, apiErrorMessage, parseJson } from './apiError';
+import useDialogA11y from './useDialogA11y';
 
 const API_BASE = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:3000/api' : '');
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
-export default function CustomerAuthModal({ onClose, onAuthenticated }) {
+export default function CustomerAuthModal({ onClose, onAuthenticated, backgroundRef }) {
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ name: '', phone: '', email: '', password: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const googleButton = useRef(null);
+  const dialogRef = useRef(null);
+  useDialogA11y({ onClose, containerRef: dialogRef, initialFocusRef: dialogRef, backgroundRef });
 
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID || !googleButton.current) return undefined;
@@ -87,26 +91,35 @@ export default function CustomerAuthModal({ onClose, onAuthenticated }) {
     }
   };
 
-  return (
+  return createPortal(
     <div className="auth-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" dir="rtl">
-        <button className="auth-close" type="button" aria-label="סגירה" onClick={onClose}><X size={19} /></button>
-        <div className="auth-icon"><UserRound size={22} /></div>
+      <section
+        className="auth-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-title"
+        aria-describedby="auth-subtitle"
+        dir="rtl"
+        tabIndex={-1}
+        ref={dialogRef}
+      >
+        <button className="auth-close" type="button" aria-label="סגירה" onClick={onClose}><X size={19} aria-hidden="true" /></button>
+        <div className="auth-icon"><UserRound size={22} aria-hidden="true" /></div>
         <p className="eyebrow">החשבון שלי</p>
         <h2 id="auth-title">{mode === 'login' ? 'כיף שחזרת' : 'יצירת חשבון חדש'}</h2>
-        <p className="auth-subtitle">אפשר להמשיך כאורח, או להתחבר כדי לשמור את ההזמנות ולבצע הזמנה חוזרת.</p>
+        <p className="auth-subtitle" id="auth-subtitle">אפשר להמשיך כאורח, או להתחבר כדי לשמור את ההזמנות ולבצע הזמנה חוזרת.</p>
 
-        <div className="auth-tabs">
-          <button type="button" className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>התחברות</button>
-          <button type="button" className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>הרשמה</button>
+        <div className="auth-tabs" role="group" aria-label="בחירת התחברות או הרשמה">
+          <button type="button" className={mode === 'login' ? 'active' : ''} aria-pressed={mode === 'login'} onClick={() => { setMode('login'); setError(''); }}>התחברות</button>
+          <button type="button" className={mode === 'register' ? 'active' : ''} aria-pressed={mode === 'register'} onClick={() => { setMode('register'); setError(''); }}>הרשמה</button>
         </div>
 
         <form className="auth-form" onSubmit={submit}>
-          {mode === 'register' && <label><span><UserRound size={15} /> שם מלא</span><input required minLength="2" maxLength="120" autoComplete="name" value={form.name} onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))} /></label>}
-          {mode === 'register' && <label><span><Phone size={15} /> טלפון</span><input required type="tel" autoComplete="tel" inputMode="tel" value={form.phone} onChange={(event) => setForm((prev) => ({ ...prev, phone: event.target.value }))} placeholder="050-0000000" /></label>}
-          <label><span><Mail size={15} /> אימייל</span><input required type="email" autoComplete="email" value={form.email} onChange={(event) => setForm((prev) => ({ ...prev, email: event.target.value }))} /></label>
-          <label><span><LockKeyhole size={15} /> סיסמה</span><input required type="password" minLength={mode === 'register' ? 12 : 1} maxLength="128" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} value={form.password} onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))} />{mode === 'register' && <small>לפחות 12 תווים</small>}</label>
-          {error && <p className="auth-error" role="alert"><CircleAlert size={16} /> <span>{error}</span></p>}
+          {mode === 'register' && <label><span><UserRound size={15} aria-hidden="true" /> שם מלא</span><input required minLength="2" maxLength="120" autoComplete="name" value={form.name} onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))} /></label>}
+          {mode === 'register' && <label><span><Phone size={15} aria-hidden="true" /> טלפון</span><input required type="tel" autoComplete="tel" inputMode="tel" value={form.phone} onChange={(event) => setForm((prev) => ({ ...prev, phone: event.target.value }))} placeholder="050-0000000" /></label>}
+          <label><span><Mail size={15} aria-hidden="true" /> אימייל</span><input required type="email" autoComplete="email" value={form.email} onChange={(event) => setForm((prev) => ({ ...prev, email: event.target.value }))} /></label>
+          <label><span><LockKeyhole size={15} aria-hidden="true" /> סיסמה</span><input required type="password" minLength={mode === 'register' ? 12 : 1} maxLength="128" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} value={form.password} onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))} />{mode === 'register' && <small>לפחות 12 תווים</small>}</label>
+          {error && <p className="auth-error" role="alert"><CircleAlert size={16} aria-hidden="true" /> <span>{error}</span></p>}
           <button className="primary-btn full" type="submit" disabled={busy}>{busy ? 'מתחברים…' : mode === 'login' ? 'התחברות עם אימייל' : 'יצירת חשבון'}</button>
         </form>
 
@@ -114,6 +127,7 @@ export default function CustomerAuthModal({ onClose, onAuthenticated }) {
         {GOOGLE_CLIENT_ID && <div className="google-auth-button" ref={googleButton} />}
         <button className="guest-continue" type="button" onClick={onClose}>המשך כאורח ללא חשבון</button>
       </section>
-    </div>
+    </div>,
+    document.body
   );
 }
