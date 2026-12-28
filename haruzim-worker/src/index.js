@@ -1333,7 +1333,7 @@ export default {
   async fetch(request, env, ctx) {
     if (env.DIRECT_MODE === '1') return app.fetch(request, env, ctx);
     // Use a fresh stateless API isolate so the warm prior version cannot answer new routes.
-    const stub = env.AUTH_DO.get(env.AUTH_DO.idFromName('api-v6-native-android-push'));
+    const stub = env.AUTH_DO.get(env.AUTH_DO.idFromName('api-v7-mixed-deals'));
     return stub.fetch(request);
   }
 };
