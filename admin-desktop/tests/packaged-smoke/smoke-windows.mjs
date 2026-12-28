@@ -2,9 +2,9 @@
 // installers on a real Windows machine (CI windows-latest), no secrets.
 //
 // Phase A - old-install compatibility: install the published 1.0.10 over its
-//   own userData marker, then upgrade silently to the freshly built 1.0.11 and
+//   own userData marker, then upgrade silently to the freshly built installer and
 //   assert a single install, updated registry version, preserved marker.
-// Phase B - full updater cycle: launch the installed 1.0.11, sign in against a
+// Phase B - full updater cycle: launch the installed new build, sign in against a
 //   stubbed API (CDP interception only), click the update button, approve the
 //   download (real installer bytes downloaded from the temporary GitHub test
 //   prerelease, SHA-256 verified by the app), approve the install, and watch
@@ -12,7 +12,7 @@
 //   relaunch via /AUTORUN - with the userData marker still intact.
 //
 // Required env:
-//   HARUZIM_SETUP_EXE  - path to the freshly built 1.0.11 installer exe
+//   HARUZIM_SETUP_EXE  - path to the freshly built installer exe
 //   HARUZIM_FEED_URL   - GitHub API URL of the temporary 9.9.9 test prerelease
 //   SMOKE_SHOTS_DIR    - folder for screenshots (optional)
 
@@ -28,6 +28,9 @@ const ok = (msg) => console.log('smoke ok: ' + msg);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const SETUP_EXE = process.env.HARUZIM_SETUP_EXE;
+// The new build's version comes from its installer name so a version bump needs no test edit.
+const NEW_VERSION = (String(SETUP_EXE).match(/Setup-(\d+\.\d+\.\d+)\.exe$/) || [])[1];
+if (!NEW_VERSION) { console.error('SMOKE FAIL: cannot read the version from HARUZIM_SETUP_EXE'); process.exit(1); }
 const FEED_URL = process.env.HARUZIM_UPDATE_FEED_URL;
 const SHOTS = process.env.SMOKE_SHOTS_DIR || path.join(os.tmpdir(), 'hz-win-shots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -104,13 +107,13 @@ fs.mkdirSync(USER_DATA, { recursive: true });
 fs.writeFileSync(MARKER, `smoke marker ${Date.now()}`);
 ok('1.0.10 installed; userData marker written');
 
-silentInstall(SETUP_EXE, '1.0.11');
-await waitFor(() => displayVersion() === '1.0.11', 'registry DisplayVersion 1.0.11', 15);
-if (!fs.existsSync(APP_EXE)) fail('app exe missing after upgrade to 1.0.11');
-if (!fs.existsSync(MARKER)) fail('userData marker lost in the 1.0.10 -> 1.0.11 upgrade');
-ok('upgrade 1.0.10 -> 1.0.11: same install dir, registry updated, userData preserved');
+silentInstall(SETUP_EXE, NEW_VERSION);
+await waitFor(() => displayVersion() === NEW_VERSION, `registry DisplayVersion ${NEW_VERSION}`, 15);
+if (!fs.existsSync(APP_EXE)) fail(`app exe missing after upgrade to ${NEW_VERSION}`);
+if (!fs.existsSync(MARKER)) fail(`userData marker lost in the 1.0.10 -> ${NEW_VERSION} upgrade`);
+ok(`upgrade 1.0.10 -> ${NEW_VERSION}: same install dir, registry updated, userData preserved`);
 
-// ---------- Phase B: full updater cycle 1.0.11 -> 9.9.9 ----------
+// ---------- Phase B: full updater cycle NEW_VERSION -> 9.9.9 ----------
 const appLog = path.join(SHOTS, 'hz-app-first-instance.log');
 const appLogFd = fs.openSync(appLog, 'w');
 const child = spawn(APP_EXE, [`--remote-debugging-port=${CDP_PORT}`], {
@@ -123,7 +126,7 @@ let browser = null;
 for (let i = 0; i < 90 && !browser; i++) {
   try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`); } catch { await sleep(1000); }
 }
-if (!browser) fail('installed 1.0.11 did not expose CDP');
+if (!browser) fail(`installed ${NEW_VERSION} did not expose CDP`);
 const page = browser.contexts()[0].pages()[0];
 page.on('pageerror', (e) => console.log('renderer pageerror: ' + e.message));
 
@@ -136,8 +139,8 @@ await page.route('https://haruzim-api.haruzim-probe.workers.dev/**', (route) => 
 
 await page.waitForSelector('form', { timeout: 30000 });
 const initial = await page.evaluate(() => window.haruzimDesktop?.getUpdateState?.());
-if (!initial || initial.status === 'disabled') fail('update controller disabled in the installed 1.0.11');
-ok(`update controller live in the installed 1.0.11 (status: ${initial.status})`);
+if (!initial || initial.status === 'disabled') fail(`update controller disabled in the installed ${NEW_VERSION}`);
+ok(`update controller live in the installed ${NEW_VERSION} (status: ${initial.status})`);
 
 await page.fill('input[type="email"]', 'smoke@admin.local');
 await page.fill('input[type="password"]', 'smoke-password');
@@ -240,7 +243,7 @@ await page.click('.update-modal .primary-btn'); // approve install: app quits, i
 ok('install approved; waiting for the silent upgrade and relaunch');
 
 await waitFor(() => displayVersion() === '9.9.9', 'registry DisplayVersion 9.9.9 (silent upgrade)', 90);
-if (!fs.existsSync(MARKER)) fail('userData marker lost in the 1.0.11 -> 9.9.9 in-app update');
+if (!fs.existsSync(MARKER)) fail(`userData marker lost in the ${NEW_VERSION} -> 9.9.9 in-app update`);
 ok('silent upgrade applied: registry DisplayVersion 9.9.9, userData preserved');
 
 let relaunched = false;
@@ -260,7 +263,7 @@ if (!relaunched) {
   if (manualOk) console.log('note: manual launch works - the 9.9.9 build starts, so /AUTORUN itself did not fire');
   fail(`updated app did not relaunch via /AUTORUN (manual launch ${manualOk ? 'WORKS' : 'ALSO FAILS'})`);
 }
-ok('in-app update completed: 1.0.11 -> 9.9.9, data preserved, app relaunched');
+ok(`in-app update completed: ${NEW_VERSION} -> 9.9.9, data preserved, app relaunched`);
 await sleep(4000);
 captureScreen('win-07-after-update.png');
 
