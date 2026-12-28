@@ -815,7 +815,7 @@ textarea { resize: vertical; }
 .auth-form label small { color: var(--muted); font-weight: 400; }
 .auth-error { margin: 0; padding: 10px 12px; border-radius: 10px; color: #7b2d2d; background: #fff1f1; border: 1px solid rgba(215,90,82,.25); display: flex; align-items: center; gap: 8px; font-weight: 600; line-height: 1.45; }
 .auth-error svg { flex: none; }
-.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: #9aa49b; font-size: .85rem; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: #5f6b62; font-size: .85rem; }
 .auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: #e5eae2; }
 .google-auth-button { display: flex; justify-content: center; min-height: 42px; }
 .google-config-note { margin: 0; color: var(--muted); text-align: center; font-size: .84rem; }

@@ -508,6 +508,7 @@ function App() {
           <button className="primary-btn" type="button" onClick={() => document.getElementById('cart-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><ShoppingCart size={16} /> {cart.length} פריטים</button>
         </div>
       </header>
+      <main id="main-content" tabIndex={-1}>
       <p className="delivery-notice" role="note"><Truck size={15} aria-hidden="true" /> משלוחים באזורים הקרובים לחנות: בהזמנה מ־300 ש״ח המשלוח חינם. בהזמנה נמוכה מ־300 ש״ח דמי המשלוח הם 30 ש״ח.</p>
       {isShabbatBlocked && <div className="shabbat-purchase-banner" role="status">שבת שלום — האתר סגור לרכישה כעת. אפשר לעיין במוצרים; הזמנות יחודשו במוצאי שבת.</div>}
 
@@ -537,7 +538,7 @@ function App() {
         </section>
       )}
 
-      <main className="content-grid" id="main-content" tabIndex={-1}>
+      <div className="content-grid">
         {loading ? (
           <div className="catalog-panel loading-panel">
             <div className="panel-header">
@@ -593,7 +594,7 @@ function App() {
           isSubmitting={isSubmitting}
           isShabbatBlocked={isShabbatBlocked}
         />
-      </main>
+      </div>
 
       <section className="section-block">
         <div className="panel-header">
@@ -634,6 +635,7 @@ function App() {
         />
 
       </section>
+      </main>
 
 <footer className="il-footer" aria-label="זכויות וקרדיט לפיתוח">
   <div className="il-footer__rights"><b>© 2026 חרוזים מרקט</b><br />כל הזכויות בתוכן שמורות לבעלי האתר.</div>
