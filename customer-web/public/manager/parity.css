@@ -286,6 +286,18 @@ input::placeholder,textarea::placeholder { color:#a1b5a8; opacity:1; }
 .deal-thumb { width: 38px; height: 38px; flex: none; border-radius: 9px; overflow: hidden; background: #2b4036; display: grid; place-items: center; color: var(--muted); }
 .deal-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .deal-thumb .nav-glyph { transform: scale(.8); }
+
+/* quantity deals on a single product, shown read-only next to the mixed deals */
+.deal-section-title { font-size: .95rem; margin: 14px 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.deal-section-title span { color: var(--leaf); font-size: .78rem; font-weight: 800; }
+.deal-section-note { color: var(--muted); font-size: .76rem; line-height: 1.45; margin: 0 0 8px; }
+.product-deal-body { display: flex; gap: 10px; align-items: center; margin-top: 9px; }
+.product-deal .deal-thumb { width: 56px; height: 56px; border-radius: 11px; background: #f5f3ee; }
+.product-deal .deal-thumb img { object-fit: contain; padding: 3px; }
+.product-deal-copy { min-width: 0; }
+.product-deal-copy h3 { margin: 0 0 3px; }
+.product-deal-copy p { margin: 0; }
+.product-deal-copy .deal-saving { margin-top: 3px; }
 .deal-summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-raised); }
 .deal-summary .thumbs { margin: 0; flex: 1; }
 .deal-summary .thumb { width: 34px; height: 34px; display: grid; place-items: center; color: var(--muted); }

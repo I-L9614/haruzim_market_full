@@ -12,9 +12,12 @@
     { _id: id(101), category: categories[1], name: 'שקדים טבעיים', price: 59, unitType: 'weight', stockQuantity: 12, active: true },
     { _id: id(102), category: categories[1], name: 'פיסטוק קלוי', price: 79, unitType: 'weight', stockQuantity: 0, active: true },
     { _id: id(103), category: categories[2], name: 'טחינה גולמית', price: 23.5, unitType: 'units', stockQuantity: 0, active: false },
-    { _id: id(104), category: categories[0], name: 'משמש מיובש', price: 34, unitType: 'weight', stockQuantity: 7, active: true }
+    { _id: id(104), category: categories[0], name: 'משמש מיובש', price: 34, unitType: 'weight', stockQuantity: 7, active: true },
+    { _id: id(105), category: categories[2], name: 'קטשופ אסם, 750 גרם', price: 16.9, unitType: 'units', bundlePromotion: { unitType: 'units', quantity: 2, price: 19.9 }, stockQuantity: 24, active: true },
+    { _id: id(106), category: categories[1], name: 'תערובת אגוזים', price: 79, unitType: 'weight', bundlePromotion: { unitType: 'weight', quantity: 2, price: 139 }, stockQuantity: 9, active: true }
   ];
   for (const [index, image] of (window.haruzimDemoPhotos || []).entries()) Object.assign(products[index], {imageUrl: image, sourceImageUrl: ''});
+  for (const [productId, image] of Object.entries(window.haruzimExtraPhotos || {})) { const target = products.find((product) => product._id === productId); if (target) Object.assign(target, {imageUrl: image, sourceImageUrl: ''}); }
   let featuredId = id(100);
   const mkOrder = (key, date, name, total, fulfillment, paid, product, credit = false) => ({ _id: id(key), createdAt: date, customer: { name, phone: '050-000-' + String(key).slice(-4), address: { street: 'רחוב הדוגמה 12', city: 'עיר לדוגמה' }, notes: 'נתוני הדגמה בלבד' }, total,
     payment: { status: paid ? 'paid' : 'pending', provider: credit ? 'credit' : 'phone' }, fulfillment: { status: fulfillment }, status: fulfillment === 'pending' ? 'pending_payment' : fulfillment,

@@ -124,7 +124,7 @@
         <button type="button" data-page="orders"><span class="sector-icon"><span class="nav-glyph" data-glyph="orders"></span></span><span class="sector-copy"><strong>הזמנות והיסטוריה</strong><small>פתוחות, תשלום, משלוח ומסירה</small></span><i></i></button>
         <button type="button" data-page="inventory"><span class="sector-icon"><span class="nav-glyph" data-glyph="inventory"></span></span><span class="sector-copy"><strong>מלאי ומוצרים</strong><small>תמונות, חיפוש, מחיר, כמות וזמינות</small></span><i></i></button>
         <button type="button" data-page="credit"><span class="sector-icon"><span class="nav-glyph" data-glyph="credit"></span></span><span class="sector-copy"><strong>לקוחות בהקפה</strong><small>חשבונות, יתרות והיסטוריה</small></span><i></i></button>
-        <button type="button" data-page="deals"><span class="sector-icon"><span class="nav-glyph" data-glyph="deals"></span></span><span class="sector-copy"><strong>מבצעים</strong><small>כמה מוצרים ביחד במחיר אחד</small></span><i></i></button>
+        <button type="button" data-page="deals"><span class="sector-icon"><span class="nav-glyph" data-glyph="deals"></span></span><span class="sector-copy"><strong>מבצעים</strong><small>מבצעי כמות ומבצעים משולבים</small></span><i></i></button>
       </div>
       <h3 class="sector-heading">מערכת והרשאות</h3>
       <div class="sector-group secondary-sectors">
@@ -211,8 +211,14 @@
       <button class="btn btn-outline" id="moreProducts" type="button" hidden>הצגת מוצרים נוספים</button>
     </section>
     <section data-pane="deals" hidden aria-labelledby="dealsTitle">
-      <div class="pane-heading"><div><p>תמחור ומכירות</p><h2 id="dealsTitle">מבצעים</h2><small>כמה מוצרים ביחד במחיר אחד</small></div><button class="btn inventory-add" id="dealNew" type="button" aria-controls="dealEditor">＋ מבצע חדש</button></div>
+      <div class="pane-heading"><div><p>תמחור ומכירות</p><h2 id="dealsTitle">מבצעים</h2><small>מבצעי כמות ומבצעים משולבים</small></div><button class="btn inventory-add" id="dealNew" type="button" aria-controls="dealEditor">＋ מבצע חדש</button></div>
       <div class="pane-notice" id="dealsNotice" role="status" hidden></div>
+      <section class="deal-section" id="productDealsSection" hidden aria-labelledby="productDealsTitle">
+        <h3 class="deal-section-title" id="productDealsTitle">מבצעי כמות על מוצר <span id="productDealsCount"></span></h3>
+        <p class="deal-section-note">מוגדרים בתוך המוצר עצמו, במלאי. הנה כולם במקום אחד.</p>
+        <div id="productDealsList"></div>
+      </section>
+      <h3 class="deal-section-title" id="mixedDealsTitle">מבצעים משולבים <span>כמה מוצרים ביחד במחיר אחד</span></h3>
       <div id="dealsList"><p class="card empty">טוען מבצעים…</p></div>
 
       <section class="card deal-editor" id="dealEditor" hidden aria-labelledby="dealEditorTitle">

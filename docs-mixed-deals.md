@@ -18,6 +18,7 @@ One offer can cover a group of chosen products and be counted together in the ca
 - Worker (`haruzim-worker`): `Deal` model, `GET /api/deals`, `deals` in `GET /api/catalog`, manager CRUD at `/api/admin/deals`, deal-aware `/api/checkout/validate` and `/api/checkout`. Orders store `deals` and a per-item `dealApplied`, so history survives later edits.
 - Customer site: deal label on the product card and in the product dialog, a savings line in the cart, and a cart total that matches the server.
 - Manager screen (`/manager/`): a new "מבצעים" pane — list, create, edit, pause, remove — with search, whole-category add, live savings calculation, the repeat switch and the minimum-purchase choice.
+- The same pane also lists the **per-product quantity offers** (the `bundlePromotion` set on a single product in inventory) as read-only cards with the product photo, the regular price for the bundle, the customer saving and an "עריכה במלאי" button that opens that product in the inventory editor. Per-product offers are edited in inventory, not in the deals editor; the pane just shows every active offer in one place. A flat sale price (`promotion.price`) is not listed there — it shows on the product row in inventory.
 - Windows admin app: the same section and editor.
 - Android app: the manager page is bundled from `customer-web/public/manager`, so the pane ships with the next APK build; the bundler was run to confirm the page still packages.
 

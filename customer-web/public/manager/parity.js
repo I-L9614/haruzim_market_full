@@ -81,7 +81,8 @@ function resetParity() {
   $('featuredOptions').open = false;
   $('pCat').replaceChildren(); $('featuredProduct').replaceChildren(new Option('ללא מוצר מובלט', ''));
   $('moreProducts').hidden = $('moreOrders').hidden = true; $('moreOrders').disabled = false;
-  for (const id of ['inventoryList', 'statsMetrics', 'statsBody', 'inventoryNotice', 'featuredResult', 'addOk']) $(id).replaceChildren();
+  for (const id of ['inventoryList', 'statsMetrics', 'statsBody', 'inventoryNotice', 'featuredResult', 'addOk', 'productDealsList']) $(id).replaceChildren();
+  $('productDealsSection').hidden = true;
   $('addOk').style.display = 'none';
   for (const id of ['inventoryNotice','featuredResult']) $(id).hidden = true;
   for (const section of document.querySelectorAll('[data-pane]')) section.hidden = true;
@@ -100,6 +101,7 @@ function syncWriteState() {
   for (const node of $('inventoryList').querySelectorAll('[data-availability], [data-remove]')) node.disabled = shabbatClosed || productBusy;
   for (const node of $('managersList').querySelectorAll('button')) node.disabled = shabbatClosed || managerBusy || !owner();
   for (const node of $('dealsList').querySelectorAll('button')) node.disabled = shabbatClosed || dealBusy;
+  for (const node of $('productDealsList').querySelectorAll('button')) node.disabled = shabbatClosed || dealBusy;
   $('dealSave').disabled = shabbatClosed || dealBusy;
   $('dealNext').disabled = shabbatClosed || dealBusy;
   $('dealBack').disabled = dealBusy;
@@ -256,6 +258,7 @@ function renderInventory() {
     media.prepend(image); image.src = src;
   }
   syncWriteState();
+  renderProductDeals();
 }
 function setCategories() {
   const options = () => categories.map(c => new Option(c.name, idOf(c)));
@@ -518,8 +521,49 @@ function dealCardSavings(deal) {
   return Math.max(0, priced.slice(0, quantity).reduce((sum, cents) => sum + cents, 0) - Math.round(Number(deal.price) * 100));
 }
 
+/* Quantity deals live on the product itself (inventory editor). They are shown
+   here too, read-only, so every active offer is visible in one place. */
+const bundleNumber = value => String(Number(Number(value).toFixed(3)));
+const productBundle = product => {
+  const bundle = product.bundlePromotion;
+  if (!bundle || product.active === false) return null;
+  const weight = (product.unitType || 'units') === 'weight';
+  const quantity = Number(bundle.quantity) || 0;
+  const price = Number(bundle.price);
+  const regular = Math.round((Number(product.price) || 0) * quantity * 100) / 100;
+  if (!(quantity >= (weight ? 0.001 : 2)) || !(price >= 0) || !(regular > price)) return null;
+  return { quantity, price, regular, saving: Math.round((regular - price) * 100) / 100, weight };
+};
+const bundleLabel = offer => `${bundleNumber(offer.quantity)} ${offer.weight ? 'ק״ג' : 'יח׳'} ב־${amount(offer.price)}`;
+
+function renderProductDeals() {
+  const section = $('productDealsSection'), list = $('productDealsList');
+  if (!section || !list) return;
+  const rows = inventoryLoaded ? products.filter(product => productBundle(product)) : [];
+  section.hidden = !rows.length;
+  $('productDealsCount').textContent = rows.length ? `${rows.length} פעילים` : '';
+  if (!rows.length) { list.innerHTML = ''; return; }
+  list.innerHTML = rows.map(product => {
+    const offer = productBundle(product);
+    const id = esc(idOf(product));
+    const photo = stockImageURL(product.imageUrl);
+    return `<article class="card deal-card product-deal" data-product-deal="${id}">
+      <div class="deal-card-top"><span class="deal-tag">${esc(bundleLabel(offer))}</span><span class="badge paid">פעיל</span></div>
+      <div class="product-deal-body">
+        <span class="deal-thumb">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="nav-glyph" data-glyph="inventory" aria-hidden="true"></span>'}</span>
+        <div class="product-deal-copy"><h3>${esc(product.name)}</h3>
+          <p>במקום <bdi>${amount(offer.regular)}</bdi> ל־${bundleNumber(offer.quantity)} ${offer.weight ? 'ק״ג' : 'יח׳'}</p>
+          <p class="deal-saving">חוסך ללקוח <bdi>${amount(offer.saving)}</bdi></p></div>
+      </div>
+      <div class="deal-actions"><button type="button" class="icon-btn" data-product-deal-edit aria-label="עריכת המבצע של ${esc(product.name)} במלאי">עריכה במלאי</button></div>
+    </article>`;
+  }).join('');
+  syncWriteState();
+}
+
 function renderDeals() {
   const list = $('dealsList');
+  renderProductDeals();
   if (!dealsLoaded) { list.innerHTML = '<p class="card empty">טוען מבצעים…</p>'; return; }
   list.innerHTML = deals.length ? deals.map(deal => {
     const items = deal.products || [];
@@ -539,7 +583,7 @@ function renderDeals() {
         <button type="button" class="icon-btn" data-deal-toggle>${active ? 'השהיה' : 'הפעלה'}</button>
         <button type="button" class="icon-btn danger-text" data-deal-remove>הסרה</button>
       </div></article>`;
-  }).join('') : '<p class="card empty">עוד אין מבצעים. אפשר ליצור מבצע משולב בכפתור "מבצע חדש".</p>';
+  }).join('') : '<p class="card empty">עוד אין מבצעים משולבים. אפשר ליצור אחד בכפתור "מבצע חדש".</p>';
   syncWriteState();
 }
 
@@ -553,6 +597,8 @@ async function loadDeals() {
       if (version !== accountVersion) return;
       deals = data.deals || [];
       dealsLoaded = true;
+      if (!inventoryLoaded) await loadInventory();
+      if (version !== accountVersion) return;
       renderDeals();
       if (dealDraft) renderDealProducts();
     } catch (error) {
@@ -788,6 +834,16 @@ $('dealSave').addEventListener('click', async () => {
       syncWriteState();
     }
   }
+});
+
+$('productDealsList').addEventListener('click', event => {
+  const button = event.target.closest('[data-product-deal-edit]');
+  if (!button) return;
+  const id = button.closest('[data-product-deal]')?.dataset.productDeal;
+  const product = products.find(item => idOf(item) === id);
+  if (!product) return;
+  selectPane('inventory');
+  openEdit(product);
 });
 
 $('dealsList').addEventListener('click', async event => {
