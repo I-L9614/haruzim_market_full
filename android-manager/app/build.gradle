@@ -8,8 +8,8 @@ android {
         applicationId 'il.haruzim.manager'
         minSdk 23
         targetSdk 35
-        versionCode 5
-        versionName '2.0.3'
+        versionCode 6
+        versionName '2.0.4'
         buildConfigField 'boolean', 'PRIVATE_QA', 'false'
         buildConfigField 'String', 'QA_URL', '""'
         buildConfigField 'String', 'QA_TOKEN', '""'
