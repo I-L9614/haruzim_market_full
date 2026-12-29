@@ -68,4 +68,23 @@ public class MainActivityTest {
         assertNull(NativeReleaseUpdate.validatedUrl(metadata.replace("github.com/","github.com.invalid/"),2));
         assertNull(NativeReleaseUpdate.validatedUrl(metadata.replace(".apk",".apk?redirect=1"),2));
     }
+    @Test public void publishedStatusOffersOnlyANewerHaruzimApk() throws Exception {
+        String link="https://github.com/I-L9614/haruzim_market_full/releases/download/admin-android-v2.0.3/Haruzim-Android.apk";
+        String metadata="{\"version\":5,\"name\":\"2.0.3\",\"url\":\""+link+"\"}";
+        org.json.JSONObject newer=NativeReleaseUpdate.status(metadata,4);
+        assertEquals(link,newer.getString("url"));
+        assertEquals("2.0.3",newer.getString("name"));
+        assertEquals(4,newer.getInt("installed"));
+        org.json.JSONObject current=NativeReleaseUpdate.status(metadata,5);
+        assertTrue(current.isNull("url"));
+        assertEquals(5,current.getInt("latest"));
+        assertTrue(NativeReleaseUpdate.status("{\"version\":9,\"url\":\"https://example.test/Haruzim-Android.apk\"}",4).isNull("url"));
+        assertNull(NativeReleaseUpdate.status("not json",4));
+    }
+    @Test public void aDownloadIsOnlyInstalledWhenItLooksLikeAnApk() {
+        assertTrue(ReleaseInstaller.looksLikeApk(new byte[]{'P','K',3,4}));
+        assertFalse(ReleaseInstaller.looksLikeApk("<html>".getBytes()));
+        assertFalse(ReleaseInstaller.looksLikeApk(new byte[]{'P'}));
+        assertFalse(ReleaseInstaller.looksLikeApk(null));
+    }
 }

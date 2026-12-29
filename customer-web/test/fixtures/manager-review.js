@@ -16,7 +16,7 @@
   ];
   for (const [index, image] of (window.haruzimDemoPhotos || []).entries()) Object.assign(products[index], {imageUrl: image, sourceImageUrl: ''});
   let featuredId = id(100);
-  const mkOrder = (key, date, name, total, fulfillment, paid, product, credit = false) => ({ _id: id(key), createdAt: date, customer: { name, address: { street: 'רחוב הדוגמה 12', city: 'עיר לדוגמה' }, notes: 'נתוני הדגמה בלבד' }, total,
+  const mkOrder = (key, date, name, total, fulfillment, paid, product, credit = false) => ({ _id: id(key), createdAt: date, customer: { name, phone: '050-000-' + String(key).slice(-4), address: { street: 'רחוב הדוגמה 12', city: 'עיר לדוגמה' }, notes: 'נתוני הדגמה בלבד' }, total,
     payment: { status: paid ? 'paid' : 'pending', provider: credit ? 'credit' : 'phone' }, fulfillment: { status: fulfillment }, status: fulfillment === 'pending' ? 'pending_payment' : fulfillment,
     items: [{ name: product.name, quantity: 1, unitType: product.unitType, total }], ...(credit ? { credit: { name: 'לקוח הקפה לדוגמה' } } : {}) });
   const orders = [

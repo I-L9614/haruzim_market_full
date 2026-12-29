@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private boolean pageReady, launchOrders, keyboardVisible;
     private static long lastUpdateCheck;
     private static String availableUpdate;
+    private volatile boolean updateRunning;
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -182,7 +183,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (view != null && pageReady) view.evaluateJavascript("window.haruzimAndroidResume?.()",null);
-        if (!BuildConfig.DEBUG && !BuildConfig.PRIVATE_QA) checkForAppUpdate();
+        if (!BuildConfig.DEBUG && !BuildConfig.PRIVATE_QA) checkForAppUpdate(false);
     }
     @Override public void onBackPressed() { navigateBack(); }
     private void navigateBack() {
@@ -195,16 +196,41 @@ public final class MainActivity extends Activity {
         view.evaluateJavascript("document.body?.classList.toggle('android-keyboard-open',"+keyboardVisible+")",null);
     }
     private void showUpdateWhenReady() {
-        if (pageReady && availableUpdate != null) view.evaluateJavascript("window.haruzimAndroidUpdateReady?.()",null);
+        if (pageReady && availableUpdate != null) view.evaluateJavascript("window.haruzimAndroidUpdateReady?.("+JSONObject.quote(availableUpdate)+")",null);
     }
-    private void checkForAppUpdate() {
+    /** Background check. The automatic one runs at most every six hours; the in-app
+     *  "check for updates" button passes true and reports its result to the page. */
+    private void checkForAppUpdate(boolean manual) {
         long now=android.os.SystemClock.elapsedRealtime();
-        if (lastUpdateCheck!=0 && now-lastUpdateCheck<6*60*60*1000) return;
+        if (!manual && lastUpdateCheck!=0 && now-lastUpdateCheck<6*60*60*1000) return;
         lastUpdateCheck=now;
+        if (manual) reportUpdate("checking","");
         new Thread(() -> {
-            String url=NativeReleaseUpdate.check();
-            if (url!=null) runOnUiThread(() -> { availableUpdate=url; if(!isFinishing()) showUpdateWhenReady(); });
+            String status=NativeReleaseUpdate.checkStatus();
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                String url=null, name="";
+                if (status != null) try {
+                    JSONObject parsed=new JSONObject(status);
+                    if (!parsed.isNull("url")) url=parsed.optString("url",null);
+                    name=parsed.optString("name","");
+                } catch (Exception ignored) { }
+                availableUpdate=url;
+                if (url!=null) showUpdateWhenReady();
+                if (!manual) return;
+                if (status == null) reportUpdate("unreachable","");
+                else if (url == null) reportUpdate("current","");
+                else reportUpdate("available",name);
+            });
         }).start();
+    }
+    /** Sends update progress and results to the bundled page. Safe from any thread. */
+    void reportUpdate(String state,String detail) {
+        runOnUiThread(() -> {
+            if (view != null && pageReady) view.evaluateJavascript("window.haruzimAndroidUpdateState?.("
+                +JSONObject.quote(state)+","+JSONObject.quote(detail)+")",null);
+        });
+        if (!"downloading".equals(state)) updateRunning=false;
     }
     private void handleMessage(JSONObject input,JavaScriptReplyProxy reply) {
         int id = input.optInt("id",0);
@@ -228,10 +254,26 @@ public final class MainActivity extends Activity {
                 HaruzimMessagingService.bind(this,""); answer(reply,id,"ok",null); break;
             case "readOrder":
                 HaruzimMessagingService.readOrder(this,input.optString("value")); answer(reply,id,"ok",null); break;
+            case "version":
+                try { answer(reply,id,new JSONObject().put("name",BuildConfig.VERSION_NAME).put("code",BuildConfig.VERSION_CODE).toString(),null); }
+                catch (Exception ignored) { answer(reply,id,null,"לא היה אפשר לקרוא את גרסת האפליקציה."); }
+                break;
+            case "checkUpdate": checkForAppUpdate(true); answer(reply,id,"ok",null); break;
             case "downloadUpdate":
-                if (availableUpdate != null) try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(availableUpdate))); }
-                catch (ActivityNotFoundException ignored) { }
-                answer(reply,id,"ok",null); break;
+                if (startUpdate(availableUpdate)) answer(reply,id,"ok",null);
+                else answer(reply,id,null,"העדכון אינו זמין כרגע. בדקו עדכונים ונסו שוב.");
+                break;
+            case "installUpdate":
+                if (startUpdate(input.optString("value"))) answer(reply,id,"ok",null);
+                else answer(reply,id,null,"העדכון אינו זמין כרגע. בדקו עדכונים ונסו שוב.");
+                break;
+            case "dial": {
+                String number=input.optString("value").trim().replaceAll("[^0-9+]","");
+                if (!number.matches("\\+?[0-9]{6,15}")) { answer(reply,id,null,"מספר הטלפון של הלקוח אינו תקין."); break; }
+                try { startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+number))); answer(reply,id,"ok",null); }
+                catch (ActivityNotFoundException e) { answer(reply,id,null,"לא נמצאה אפליקציית טלפון במכשיר הזה."); }
+                break;
+            }
             case "settings":
                 Intent settings = Build.VERSION.SDK_INT >= 26
                     ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName())
@@ -239,6 +281,14 @@ public final class MainActivity extends Activity {
                 startActivity(settings); answer(reply,id,"ok",null); break;
             default: answer(reply,id,null,"הפעולה אינה נתמכת.");
         }
+    }
+    /** Only a URL that this session already validated against the published metadata may
+     *  download, and only one download runs at a time. */
+    private boolean startUpdate(String url) {
+        if (url == null || url.isEmpty() || !url.equals(availableUpdate) || updateRunning) return false;
+        updateRunning=true;
+        ReleaseInstaller.download(this,url);
+        return true;
     }
     private boolean allowed() { return NotificationManagerCompat.from(this).areNotificationsEnabled(); }
     private void register(JavaScriptReplyProxy reply,int id) {

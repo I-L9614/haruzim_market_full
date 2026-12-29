@@ -63,6 +63,7 @@ window.haruzimMobileReady = (session,api) => {
   render();
   if (!state.configured || !state.optedIn) void native('clear').catch(() => {});
   void resume();
+  void showVersion();
 };
 window.haruzimAndroidReset = () => {
   state = undefined; currentToken = undefined;
@@ -101,11 +102,71 @@ byId('pushTest').addEventListener('click', () => withButtons(async (active) => {
 }));
 byId('pushSettingsLink').addEventListener('click', () => withButtons(() => native('settings')));
 
+// Version and in-app updates. The app reads the published version metadata, downloads the
+// release APK into the app itself, and hands it to Android's own install screen. No browser
+// and no download link to send; the install keeps the account and the store data.
+const update = { url: '', busy: false };
+const updateText = (text) => { const el = byId('androidUpdateStatus'); if (el) el.textContent = text; };
+const updateButtons = () => {
+  if (!byId('androidUpdateCheck') || !byId('androidUpdateInstall')) return;
+  byId('androidUpdateCheck').disabled = update.busy;
+  byId('androidUpdateInstall').hidden = !update.url;
+  byId('androidUpdateInstall').disabled = update.busy;
+};
+window.haruzimAndroidUpdateState = (state, detail) => {
+  if (state === 'checking') updateText('בודק עדכונים…');
+  else if (state === 'available') { update.busy = false; updateText('יש גרסה חדשה' + (detail ? ' ' + detail : '') + '. אפשר להוריד ולהתקין מכאן.'); }
+  else if (state === 'current') { update.busy = false; update.url = ''; updateText('האפליקציה מעודכנת. אין גרסה חדשה כרגע.'); }
+  else if (state === 'unreachable') { update.busy = false; updateText('לא הצלחנו לבדוק עדכונים. בדקו חיבור ונסו שוב.'); }
+  else if (state === 'downloading') { update.busy = true; updateText(detail && detail !== '0' ? 'מוריד את העדכון… ' + detail + '%' : 'מוריד את העדכון…'); }
+  else if (state === 'installing') { update.busy = true; updateText('ההורדה הסתיימה. אשרו את ההתקנה במסך של אנדרואיד. הנתונים וההתחברות נשמרים.'); }
+  else if (state === 'permission') { update.busy = true; updateText('כדי להתקין, אשרו ל"ניהול חרוזים" להתקין אפליקציות, חזרו לאפליקציה ולחצו שוב על "הורדה והתקנה".'); }
+  else if (state === 'error') { update.busy = false; updateText(detail || 'העדכון לא הצליח. נסו שוב.'); }
+  updateButtons();
+};
+window.haruzimAndroidUpdateReady = (url) => {
+  if (typeof url !== 'string' || !url) return;
+  update.url = url; update.busy = false;
+  byId('nativeUpdate').hidden = false;
+  updateText('יש גרסה חדשה של האפליקציה. אפשר להוריד ולהתקין מכאן.');
+  updateButtons();
+};
+async function showVersion() {
+  const card = byId('androidUpdate');
+  if (card) card.hidden = false;
+  if (byId('androidUpdateStatus') && !byId('androidUpdateStatus').textContent) updateText('אפשר לבדוק ידנית בכל רגע אם יש גרסה חדשה.');
+  try { const version = JSON.parse(await native('version')); byId('androidUpdateVersion').textContent = `גרסה מותקנת: ${version.name}`; }
+  catch { }
+}
+byId('androidUpdateCheck').addEventListener('click', () => {
+  if (update.busy) return;
+  update.busy = true; updateText('בודק עדכונים…'); updateButtons();
+  void native('checkUpdate').catch((error) => { update.busy = false; updateText(error.message || 'לא הצלחנו לבדוק עדכונים.'); updateButtons(); });
+});
+byId('androidUpdateInstall').addEventListener('click', () => {
+  if (!update.url || update.busy) return;
+  update.busy = true; updateText('מוריד את העדכון…'); updateButtons();
+  void native('installUpdate', update.url).catch((error) => { update.busy = false; updateText(error.message || 'ההורדה לא התחילה. נסו שוב.'); updateButtons(); });
+});
+
 // Android navigation is screen-aware: detail -> list, secondary -> origin,
 // primary -> dashboard. The native Activity handles the root Back action.
 let focusId = '', orderListScroll = 0, currentScreen = '', secondaryOrigin = 'dashboard';
 const secondary = new Set(['connection','managers']);
 const orderToolbar = byId('androidOrderToolbar');
+const callButton = byId('androidCallOrder');
+// The customer phone number already renders as a tel: link in the order details. The order
+// screen lifts it into one tap-to-dial button, so nothing has to be copied by hand.
+const CALL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.6a2 2 0 0 1-.5 2.1L8.1 9.6a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.6 2.6.7a2 2 0 0 1 1.7 2Z"/></svg>';
+function orderNumber(row) {
+  const href = row?.querySelector('.contact a[href^="tel:"]')?.getAttribute('href') || '';
+  return href.replace(/^tel:/i, '').trim();
+}
+callButton.addEventListener('click', () => {
+  const number = callButton.dataset.number;
+  if (!number) return;
+  void native('dial', number).catch(() => { location.href = 'tel:' + number; });
+});
 function dismissOrder(restore = false) {
   if (!focusId) return false;
   const order = [...document.querySelectorAll('.order.open')].find(row => row.dataset.orderId === focusId);
@@ -114,6 +175,7 @@ function dismissOrder(restore = false) {
   if (toggle) { toggle.setAttribute('aria-expanded','false'); toggle.textContent='פרטי הזמנה ▾'; }
   focusId = '';
   orderToolbar.hidden = true;
+  callButton.hidden = true;
   document.body.classList.remove('android-order-open');
   if (restore) requestAnimationFrame(()=>window.scrollTo(0, orderListScroll));
   return true;
@@ -124,6 +186,11 @@ window.haruzimOrderToggled = (id, open) => {
   focusId = id;
   for (const row of document.querySelectorAll('.order.open')) if (row.dataset.orderId !== id) row.classList.remove('open');
   byId('androidOrderTitle').textContent = `הזמנה מס׳ ${id.slice(-8)}`;
+  const number = orderNumber(document.querySelector(`.order[data-order-id="${id}"]`));
+  callButton.dataset.number = number;
+  callButton.hidden = !number;
+  callButton.innerHTML = CALL_ICON + '<span>' + number.replace(/[^0-9+\-\s]/g, '') + '</span>';
+  callButton.setAttribute('aria-label', number ? `חיוג ללקוח ${number}` : 'חיוג ללקוח');
   orderToolbar.hidden = false;
   document.body.classList.add('android-order-open');
   void native('readOrder',id).catch(()=>{});
@@ -166,5 +233,4 @@ let pendingOrderList = new URL(location.href).searchParams.get('screen') === 'or
 window.addEventListener('manager-pane-change',()=> {
   if (pendingOrderList && token) { pendingOrderList=false; selectPane('orders'); }
 });
-window.haruzimAndroidUpdateReady = () => { byId('nativeUpdate').hidden = false; };
-byId('nativeUpdate').addEventListener('click',()=>void native('downloadUpdate').catch(()=>{}));
+byId('nativeUpdate').addEventListener('click',()=>{ if (update.url) byId('androidUpdateInstall').click(); else void native('downloadUpdate').catch(()=>{}); });

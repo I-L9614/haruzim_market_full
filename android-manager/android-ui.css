@@ -7,9 +7,20 @@ body.android-manager-app { overscroll-behavior-y: none; touch-action: pan-y; }
 .android-manager-app [data-pane]:not([hidden]) { min-height: 43vh; }
 .android-manager-app .nav-glyph { flex-shrink: 0; }
 .android-manager-app .update-card { text-align: start; width: 100%; }
-.android-manager-app .android-order-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; min-height: 48px; }
+.android-manager-app .android-order-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; min-height: 48px; }
 .android-manager-app .android-order-toolbar[hidden] { display: none; }
-.android-manager-app .android-order-toolbar strong { color: var(--ink); white-space: nowrap; font-size: .93rem; }
+.android-manager-app .android-order-toolbar strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink); font-size: .93rem; }
+/* Tap to call: the customer's number opens the phone app ready to dial. */
+.android-manager-app .android-call { flex: 1 1 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 14px; border-radius: 10px; border: 1.5px solid #2e6b3f; background: #2e6b3f; color: #fff; font-weight: 800; font-size: .95rem; direction: ltr; white-space: nowrap; }
+.android-manager-app .android-call svg { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.android-manager-app .android-call[hidden] { display: none; }
+.android-manager-app .contact a[href^="tel:"] { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--surface-raised); color: var(--leaf); direction: ltr; }
+/* In-app version check and update. */
+.android-manager-app .android-update[hidden] { display: none; }
+.android-manager-app .android-update h2 { font-size: 1rem; margin-bottom: 6px; color: var(--ink); }
+.android-manager-app .android-update p { font-size: .84rem; color: var(--muted); line-height: 1.45; }
+.android-manager-app .android-update .update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.android-manager-app .android-update .update-actions button:not([hidden]) { margin-top: 8px; min-height: 44px; }
 .android-manager-app.android-order-open [data-pane="orders"] > .pane-heading,
 .android-manager-app.android-order-open .order-filters,
 .android-manager-app.android-order-open #moreOrders,

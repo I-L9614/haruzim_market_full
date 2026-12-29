@@ -16,11 +16,14 @@ page.setDefaultTimeout(5000);
 page.on('pageerror',error=>errors.push(error.message));
 const photoNames=['date','almond','pistachio'];
 const photoURLs=photoNames.map(name=>`${host}/preview-photos/${name}.webp`);
-const initBridge=(({permissions,photoURLs})=>{window.haruzimDemoPhotos=photoURLs; window.bridgeCalls=[]; window.mockPushPermission=permissions.allowed;
+const initBridge=(({permissions,photoURLs,release})=>{window.haruzimDemoPhotos=photoURLs; window.bridgeCalls=[]; window.mockPushPermission=permissions.allowed;
   window.HaruzimAndroid={postMessage(message){const call=JSON.parse(message);window.bridgeCalls.push(call);
     let value='ok';
     if(call.type==='status') value=window.mockPushPermission ? 'allowed' : 'denied';
     if(call.type==='enable'||call.type==='token') value=permissions.token;
+    if(call.type==='version') value=JSON.stringify({name:'2.0.3',code:5});
+    if(call.type==='checkUpdate') setTimeout(()=>{window.haruzimAndroidUpdateReady?.(release);window.haruzimAndroidUpdateState?.('available','2.0.4');},0);
+    if(call.type==='installUpdate') setTimeout(()=>window.haruzimAndroidUpdateState?.('downloading','42'),0);
     queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({id:call.id,value})}));
   }};
 });
@@ -28,7 +31,8 @@ const initFixture=(await readFile(fixture,'utf8')).replace("pushPublicKey: 'demo
   state.nativePush = method === 'PUT';
   return reply({audience:'${permissions.audience}'});
 } if (path === '/api/admin/native-push/test') return reply({success:true});\n    if (path === '/api/shabbat/status')`);
-await context.addInitScript({content:`(${initBridge.toString()})(${JSON.stringify({permissions,photoURLs})});\n${initFixture}`});
+const release='https://github.com/I-L9614/haruzim_market_full/releases/download/admin-android-v2.0.4/Haruzim-Android.apk';
+await context.addInitScript({content:`(${initBridge.toString()})(${JSON.stringify({permissions,photoURLs,release})});\n${initFixture}`});
 const contentTypes={css:'text/css',js:'text/javascript',png:'image/png',svg:'image/svg+xml',html:'text/html; charset=utf-8'};
 await context.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -61,6 +65,19 @@ try {
   await button('עוד').click();
   await button('חיבור והתראות').click();
   await expect(head('התראות האפליקציה')).toBeVisible();
+  await expect(head('עדכוני גרסה')).toBeVisible();
+  await expect(page.locator('#androidUpdateVersion')).toHaveText('גרסה מותקנת: 2.0.3');
+  await expect(button('הורדה והתקנה')).toBeHidden();
+  await button('בדיקת עדכונים').click();
+  await expect(page.locator('#androidUpdateStatus')).toContainText('יש גרסה חדשה 2.0.4');
+  await expect(button('הורדה והתקנה')).toBeVisible();
+  await page.locator('[data-pane="connection"] .pane-heading').scrollIntoViewIfNeeded();
+  await shot('update');
+  await button('הורדה והתקנה').click();
+  await expect(page.locator('#androidUpdateStatus')).toContainText('42%');
+  assert.ok((await page.evaluate(()=>bridgeCalls)).some(call=>call.type==='installUpdate'&&call.value===release));
+  await page.evaluate(()=>window.haruzimAndroidUpdateState('installing',''));
+  await expect(page.locator('#androidUpdateStatus')).toContainText('אשרו את ההתקנה');
   await button('הפעלת התראות').click();
   await expect(button('שליחת התראת בדיקה')).toBeVisible();
   await shot('notifications');
@@ -74,9 +91,15 @@ try {
   await expect(page.locator('.order.open').filter({hasText:'משפחת אלה'})).toBeVisible();
   await expect(page.locator('#androidOrderToolbar')).toBeVisible();
   await expect(page.locator('.order').filter({hasText:'משפחת דגן'})).toBeHidden();
+  await expect(page.locator('#androidCallOrder')).toBeVisible();
+  await expect(page.locator('#androidCallOrder')).toContainText('050-000-0140');
+  await expect(page.locator('#androidCallOrder svg')).toBeVisible();
   await shot('order');
+  await page.locator('#androidCallOrder').click();
+  assert.ok((await page.evaluate(()=>bridgeCalls)).some(call=>call.type==='dial'&&call.value==='050-000-0140'));
   assert.equal(await page.evaluate(()=>window.haruzimAndroidBack()),true);
   await expect(page.locator('#androidOrderToolbar')).toBeHidden();
+  await expect(page.locator('#androidCallOrder')).toBeHidden();
   await expect(page.locator('.order').filter({hasText:'משפחת דגן'})).toBeVisible();
   assert.equal(await page.evaluate(()=>window.haruzimAndroidBack()),true);
   await expect(head('לוח בקרה')).toBeVisible();
@@ -92,5 +115,5 @@ try {
   assert.equal(await page.evaluate(()=>reviewFixture.calls.some(({path})=>path.startsWith('/api/admin/mobile-push'))),false);
   assert.deepEqual(nonAsset,[]);
   assert.deepEqual(errors,[]);
-  console.log('Packaged Manager assets, inventory/promotions, native bridge opt-in/test/close, deep link and logout passed with synthetic browser API and bridge. No device/FCM test.');
+  console.log('Packaged Manager assets, inventory/promotions, tap-to-call, in-app version check/update states, native bridge opt-in/test/close, deep link and logout passed with synthetic browser API and bridge. No device/FCM/installer test.');
 } finally {await browser.close();}
