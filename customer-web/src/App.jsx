@@ -54,6 +54,30 @@ function mergeAccountIntoCustomer(base, account) {
   };
 }
 
+// The delivery address is only kept on this device, and only when the customer asks for it.
+const ADDRESS_STORAGE_KEY = 'haruzim-customer-address';
+
+function getStoredAddress() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ADDRESS_STORAGE_KEY) || 'null');
+    if (!saved || typeof saved !== 'object') return null;
+    const address = {
+      street: String(saved.street || '').slice(0, 120),
+      city: String(saved.city || '').slice(0, 80),
+      apartment: String(saved.apartment || '').slice(0, 80)
+    };
+    return address.street || address.city || address.apartment ? address : null;
+  } catch { return null; }
+}
+
+function storeAddress(address) {
+  try { localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(address)); } catch { /* saving the address is optional */ }
+}
+
+function clearStoredAddress() {
+  try { localStorage.removeItem(ADDRESS_STORAGE_KEY); } catch { /* nothing to clear */ }
+}
+
 function App() {
   // Hide the floating shortcut while the footer is in view, so contact/rights stay clear.
   const [footerVisible, setFooterVisible] = useState(false);
@@ -81,7 +105,12 @@ function App() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedProductQuantity, setSelectedProductQuantity] = useState('1');
   const [featuredQuantity, setFeaturedQuantity] = useState('1');
-  const [customer, setCustomer] = useState(() => mergeAccountIntoCustomer(defaultCustomer, getStoredCustomerAccount()));
+  const [customer, setCustomer] = useState(() => {
+    const base = mergeAccountIntoCustomer(defaultCustomer, getStoredCustomerAccount());
+    const savedAddress = getStoredAddress();
+    return savedAddress ? { ...base, address: savedAddress } : base;
+  });
+  const [rememberAddress, setRememberAddress] = useState(() => Boolean(getStoredAddress()));
   const [orders, setOrders] = useState([]);
   const [trackedOrderIds, setTrackedOrderIds] = useState(getStoredOrderIds);
   const [trackingOrderId, setTrackingOrderId] = useState('');
@@ -428,6 +457,7 @@ function App() {
       const nextIds = [String(order._id), ...trackedOrderIds.filter((id) => id !== String(order._id))].slice(0, 10);
       try { localStorage.setItem('haruzim-order-ids', JSON.stringify(nextIds)); } catch { /* tracking still works for this session */ }
       setTrackedOrderIds(nextIds);
+      if (rememberAddress) storeAddress(customer.address); else clearStoredAddress();
       setStockIssue(null);
       return true;
     } catch (error) {
@@ -647,6 +677,8 @@ function App() {
         <Checkout
           customer={customer}
           setCustomer={setCustomer}
+          rememberAddress={rememberAddress}
+          onRememberAddressChange={(checked) => { setRememberAddress(checked); if (!checked) clearStoredAddress(); }}
           checkoutResult={checkoutResult}
           onSubmit={handleSubmitOrder}
           isSubmitting={isSubmitting}

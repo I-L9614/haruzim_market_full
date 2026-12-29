@@ -4,6 +4,8 @@ import { Check, CircleAlert, Truck } from 'lucide-react';
 export default function Checkout({
   customer,
   setCustomer,
+  rememberAddress,
+  onRememberAddressChange,
   checkoutResult,
   onSubmit,
   isSubmitting,
@@ -33,6 +35,10 @@ export default function Checkout({
             <label>רחוב ומספר<input autoComplete="street-address" value={customer.address.street} onChange={(e) => setCustomer((prev) => ({ ...prev, address: { ...prev.address, street: e.target.value } }))} placeholder="רחוב ומספר בית" id="checkout-street" required /></label>
             <label>עיר<input autoComplete="address-level2" value={customer.address.city} onChange={(e) => setCustomer((prev) => ({ ...prev, address: { ...prev.address, city: e.target.value } }))} placeholder="עיר" id="checkout-city" required /></label>
             <label>דירה / כניסה (לא חובה)<input value={customer.address.apartment} onChange={(e) => setCustomer((prev) => ({ ...prev, address: { ...prev.address, apartment: e.target.value } }))} placeholder="דירה, כניסה, קומה" /></label>
+            <label className="remember-address">
+              <input type="checkbox" checked={Boolean(rememberAddress)} onChange={(e) => onRememberAddressChange?.(e.target.checked)} />
+              <span>לשמור את הכתובת במכשיר הזה לפעם הבאה</span>
+            </label>
             <label className="notes-field">הערות למשלוח (לא חובה)<textarea value={customer.notes} onChange={(e) => setCustomer((prev) => ({ ...prev, notes: e.target.value }))} placeholder="פרטים שיעזרו לנו לתאם את המשלוח" rows="3" /></label>
           </div>
           <p className="offline-payment-note">לא מתבצע חיוב באתר. לאחר שליחת ההזמנה נציגי החנות יתקשרו לביצוע החיוב ולתיאום המשלוח.</p>

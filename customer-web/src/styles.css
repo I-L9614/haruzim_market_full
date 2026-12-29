@@ -581,6 +581,8 @@ button:active, .chip:active, .primary-btn:active, .secondary-btn:active, .ghost-
 }
 .checkout-form label { display: grid; gap: 6px; color: var(--muted-strong); font-weight: 700; }
 .checkout-form input, .checkout-form textarea { color: #1c2521; }
+.checkout-form .remember-address { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; margin: 0; color: var(--muted-strong); font-size: .88rem; font-weight: 600; cursor: pointer; }
+.checkout-form .remember-address input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: #28543b; cursor: pointer; }
 .notes-field { grid-column: 1 / -1; }
 .offline-payment-note {
   margin: 16px 0 0;
