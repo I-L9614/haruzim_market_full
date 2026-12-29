@@ -38,6 +38,22 @@ const defaultCustomer = {
   notes: ''
 };
 
+function getStoredCustomerAccount() {
+  try { return JSON.parse(localStorage.getItem('haruzim-customer-user') || 'null'); } catch { return null; }
+}
+
+// Keep whatever the customer already typed and fill the rest from the signed-in account,
+// so a returning signed-in customer finds name, phone and email ready in the delivery form.
+function mergeAccountIntoCustomer(base, account) {
+  if (!account) return base;
+  return {
+    ...base,
+    name: base.name || account.name || '',
+    phone: base.phone || account.phone || '',
+    email: base.email || account.email || ''
+  };
+}
+
 function App() {
   // Hide the floating shortcut while the footer is in view, so contact/rights stay clear.
   const [footerVisible, setFooterVisible] = useState(false);
@@ -65,7 +81,7 @@ function App() {
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedProductQuantity, setSelectedProductQuantity] = useState('1');
   const [featuredQuantity, setFeaturedQuantity] = useState('1');
-  const [customer, setCustomer] = useState(defaultCustomer);
+  const [customer, setCustomer] = useState(() => mergeAccountIntoCustomer(defaultCustomer, getStoredCustomerAccount()));
   const [orders, setOrders] = useState([]);
   const [trackedOrderIds, setTrackedOrderIds] = useState(getStoredOrderIds);
   const [trackingOrderId, setTrackingOrderId] = useState('');
@@ -78,9 +94,7 @@ function App() {
   const submitInFlight = useRef(false);
   const [loading, setLoading] = useState(true);
   const [authToken, setAuthToken] = useState(getStoredCustomerToken);
-  const [account, setAccount] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('haruzim-customer-user') || 'null'); } catch { return null; }
-  });
+  const [account, setAccount] = useState(getStoredCustomerAccount);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [reorderNotice, setReorderNotice] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -216,12 +230,7 @@ function App() {
     } catch { /* keep the signed-in session in memory if browser storage is unavailable */ }
     setAuthToken(token);
     setAccount(user);
-    setCustomer((previous) => ({
-      ...previous,
-      name: user.name || previous.name,
-      phone: user.phone || previous.phone,
-      email: user.email || previous.email
-    }));
+    setCustomer((previous) => mergeAccountIntoCustomer(previous, user));
     setShowAuthModal(false);
   }, []);
 
