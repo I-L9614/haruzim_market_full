@@ -14,10 +14,25 @@
     { _id: id(103), category: categories[2], name: 'טחינה גולמית', price: 23.5, unitType: 'units', stockQuantity: 0, active: false },
     { _id: id(104), category: categories[0], name: 'משמש מיובש', price: 34, unitType: 'weight', stockQuantity: 7, active: true },
     { _id: id(105), category: categories[2], name: 'קטשופ אסם, 750 גרם', price: 16.9, unitType: 'units', bundlePromotion: { unitType: 'units', quantity: 2, price: 19.9 }, stockQuantity: 24, active: true },
-    { _id: id(106), category: categories[1], name: 'תערובת אגוזים', price: 79, unitType: 'weight', bundlePromotion: { unitType: 'weight', quantity: 2, price: 139 }, stockQuantity: 9, active: true }
+    { _id: id(106), category: categories[1], name: 'תערובת אגוזים', price: 79, unitType: 'weight', bundlePromotion: { unitType: 'weight', quantity: 2, price: 139 }, stockQuantity: 9, active: true },
+    { _id: id(107), category: categories[2], name: 'טחינה גולמית 500 גרם', price: 23.5, unitType: 'units', bundlePromotion: { unitType: 'units', quantity: 2, price: 39.9 }, stockQuantity: 30, active: true },
+    { _id: id(108), category: categories[2], name: 'שמן זית כתית מעולה 750 מ״ל', price: 42, unitType: 'units', bundlePromotion: { unitType: 'units', quantity: 3, price: 110 }, stockQuantity: 14, active: true }
   ];
   for (const [index, image] of (window.haruzimDemoPhotos || []).entries()) Object.assign(products[index], {imageUrl: image, sourceImageUrl: ''});
   for (const [productId, image] of Object.entries(window.haruzimExtraPhotos || {})) { const target = products.find((product) => product._id === productId); if (target) Object.assign(target, {imageUrl: image, sourceImageUrl: ''}); }
+
+  const demoDeal = (key, name, quantity, price, members) => ({
+    id: id(400 + key), name, unitType: 'units', quantity, price, repeat: true, minAmount: null, minScope: 'include', active: true,
+    label: `${quantity} ב־${Number(price).toFixed(2)} ₪`, products: members.map((product) => product)
+  });
+  state.deals.push(
+    demoDeal(1, 'רטבים נבחרים', 3, 60, [products[3], products[4]]),
+    demoDeal(2, 'מארז אגוזים', 2, 120, [products[1], products[2]]),
+    demoDeal(3, 'מוצרי מזווה', 2, 50, [products[0], products[3]]),
+    demoDeal(4, 'פירות יבשים', 2, 70, [products[0], products[4]]),
+    demoDeal(5, 'מארז טעימות', 3, 150, [products[1], products[2], products[3]]),
+    demoDeal(6, 'מארז מתנה', 3, 160, [products[0], products[1], products[4]])
+  );
   let featuredId = id(100);
   const mkOrder = (key, date, name, total, fulfillment, paid, product, credit = false) => ({ _id: id(key), createdAt: date, customer: { name, phone: '050-000-' + String(key).slice(-4), address: { street: 'רחוב הדוגמה 12', city: 'עיר לדוגמה' }, notes: 'נתוני הדגמה בלבד' }, total,
     payment: { status: paid ? 'paid' : 'pending', provider: credit ? 'credit' : 'phone' }, fulfillment: { status: fulfillment }, status: fulfillment === 'pending' ? 'pending_payment' : fulfillment,

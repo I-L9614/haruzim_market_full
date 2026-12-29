@@ -560,6 +560,8 @@ button { cursor: pointer; }
 .deals-subtitle span { color: var(--muted); font-size: .8rem; font-weight: 700; }
 .deals-panel .deals-subtitle + .manager-description { margin: 6px 0 12px; }
 .deals-list { display: grid; gap: 10px; }
+.deals-scroll { max-height: min(48vh, 460px); overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; }
+.deals-scroll:focus-visible { outline: 2px solid rgba(148,163,184,.5); outline-offset: 2px; }
 .deal-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border: 1px solid rgba(148,163,184,.1); border-radius: 12px; background: rgba(148,163,184,.045); flex-wrap: wrap; }
 .deal-row.inactive { opacity: .62; }
 .deal-row-main { display: flex; align-items: center; gap: 12px; min-width: 0; }

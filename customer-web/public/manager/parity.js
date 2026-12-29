@@ -523,6 +523,18 @@ function dealCardSavings(deal) {
 
 /* Quantity deals live on the product itself (inventory editor). They are shown
    here too, read-only, so every active offer is visible in one place. */
+const dealScrollSync = el => {
+  if (!el) return;
+  const scrollable = el.scrollHeight > el.clientHeight + 2;
+  el.classList.toggle('is-scrollable', scrollable);
+  el.classList.toggle('is-at-end', !scrollable || el.scrollTop + el.clientHeight >= el.scrollHeight - 2);
+};
+const syncDealScroll = () => { dealScrollSync($('productDealsList')); dealScrollSync($('dealsList')); };
+for (const id of ['productDealsList', 'dealsList']) {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('scroll', () => dealScrollSync(el), { passive: true });
+}
+window.addEventListener('resize', syncDealScroll);
 const bundleNumber = value => String(Number(Number(value).toFixed(3)));
 const productBundle = product => {
   const bundle = product.bundlePromotion;
@@ -559,6 +571,7 @@ function renderProductDeals() {
     </article>`;
   }).join('');
   syncWriteState();
+  syncDealScroll();
 }
 
 function renderDeals() {
@@ -585,6 +598,7 @@ function renderDeals() {
       </div></article>`;
   }).join('') : '<p class="card empty">עוד אין מבצעים משולבים. אפשר ליצור אחד בכפתור "מבצע חדש".</p>';
   syncWriteState();
+  syncDealScroll();
 }
 
 async function loadDeals() {

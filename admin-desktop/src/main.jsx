@@ -1054,6 +1054,7 @@ function App() {
               </div>
               <h3 className="deals-subtitle">מבצעי כמות על מוצר <span>{productOffers.length} פעילים</span></h3>
               <p className="manager-description">מוגדרים בתוך המוצר עצמו, במלאי. הנה כולם במקום אחד.</p>
+              <div className="deals-scroll" tabIndex={0} role="group" aria-label="מבצעי כמות פעילים">
               <div className="deals-list">
                 {productOffers.map(({ product, offer }) => {
                   const quantity = Number(offer.quantity);
@@ -1076,10 +1077,12 @@ function App() {
                 })}
                 {!productOffers.length && <p className="empty-orders">אין מבצעי כמות פעילים.</p>}
               </div>
+              </div>
               <h3 className="deals-subtitle">מבצעים משולבים <span>{deals.length}</span></h3>
               <p className="manager-description">מבצע אחד על כמה מוצרים ביחד, למשל 3 ב־10 ₪ על רטבים. המחיר יורד על היחידות הזולות, מוצר נמצא במבצע אחד בלבד, ומבצע שלא חוסך כסף לא נשמר.</p>
               {dealNotice && <p className="manager-notice" role="status">{dealNotice}</p>}
               {dealError && <p className="error-banner" role="alert">{dealError}</p>}
+              <div className="deals-scroll" tabIndex={0} role="group" aria-label="מבצעים משולבים">
               <div className="deals-list">
                 {deals.map((deal) => (
                   <div className={`deal-row ${deal.active === false ? 'inactive' : ''}`} key={deal.id}>
@@ -1098,6 +1101,7 @@ function App() {
                   </div>
                 ))}
                 {!deals.length && <p className="empty-orders">עוד אין מבצעים משולבים.</p>}
+              </div>
               </div>
             </section>
 
