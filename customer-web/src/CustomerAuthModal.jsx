@@ -19,9 +19,22 @@ export default function CustomerAuthModal({ onClose, onAuthenticated, background
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID || !googleButton.current) return undefined;
     let isMounted = true;
+    let lastWidth = 0;
     let script = document.querySelector('script[data-google-identity]');
+    // The Google button is an iframe with a fixed pixel width, and Google draws
+    // it 20px wider than the width it is given. So it has to be told the space
+    // the screen actually leaves it: a hard-coded 300px button made the whole
+    // dialog 362px wide on a 360px phone, which pushed it off the screen and
+    // let it be dragged sideways (Itamar, 2026-12-29).
+    const GOOGLE_BUTTON_EXTRA = 20;
+    const buttonWidth = () => {
+      const available = Math.floor(googleButton.current?.clientWidth || 300);
+      return Math.max(200, Math.min(300, available - GOOGLE_BUTTON_EXTRA));
+    };
     const renderButton = () => {
       if (!isMounted || !googleButton.current || !window.google?.accounts?.id) return;
+      const width = buttonWidth();
+      lastWidth = width;
       googleButton.current.replaceChildren();
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
@@ -44,8 +57,15 @@ export default function CustomerAuthModal({ onClose, onAuthenticated, background
           }
         }
       });
-      window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', width: 300, locale: 'he' });
+      window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', width, locale: 'he' });
     };
+    const resizeObserver = typeof ResizeObserver === 'undefined' || !googleButton.current
+      ? null
+      : new ResizeObserver(() => {
+        if (!isMounted || !googleButton.current) return;
+        if (Math.abs(buttonWidth() - lastWidth) >= 2) renderButton();
+      });
+    resizeObserver?.observe(googleButton.current);
 
     if (window.google?.accounts?.id) {
       renderButton();
@@ -62,6 +82,7 @@ export default function CustomerAuthModal({ onClose, onAuthenticated, background
     }
     return () => {
       isMounted = false;
+      resizeObserver?.disconnect();
       script?.removeEventListener('load', renderButton);
     };
   }, [onAuthenticated]);
