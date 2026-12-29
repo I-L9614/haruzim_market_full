@@ -724,6 +724,34 @@ function App() {
     .map((product) => ({ product, offer: effectiveBundle(product) }))
     .filter((row) => row.offer);
   const offerLabelText = (offer) => `${Number(offer.quantity)} ${offer.unitType === 'weight' ? 'ק״ג' : 'יח׳'} ב־${Number(offer.price).toFixed(2)} ₪`;
+
+  const cancelProductOffer = async (product) => {
+    if (productBusy || isShabbatClosed) return;
+    const offer = effectiveBundle(product);
+    if (!offer) return;
+    if (!window.confirm(`לבטל את המבצע של "${product.name}" (${offerLabelText(offer)})? המוצר, המחיר והמלאי לא ישתנו.`)) return;
+    setProductBusy(true);
+    try {
+      const response = await apiFetch(`${API_BASE}/admin/products/${encodeURIComponent(product._id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: product.name, description: product.description || '', category: String(product.category?._id || product.category || ''),
+          price: product.price, promotionPrice: product.promotion?.price ?? null, unitType: product.unitType || 'units',
+          stockQuantity: product.stockQuantity ?? null, imageId: product.imageId || null, imageUrl: product.sourceImageUrl ?? product.imageUrl ?? '',
+          active: product.active !== false, bundlePromotion: null
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'ביטול המבצע נכשל.');
+      if (data.product) setProducts((previous) => previous.map((item) => (String(item._id) === String(product._id) ? data.product : item)));
+      setDealNotice(`המבצע של "${product.name}" בוטל. המוצר והמחיר נשארו ללא שינוי.`);
+    } catch (error) {
+      setDealError(error.message);
+    } finally {
+      setProductBusy(false);
+    }
+  };
   const dealBlockReason = (product, selfId, unitType = 'units') => {
     if ((product.unitType || 'units') !== unitType) return unitType === 'weight' ? 'לפי יחידות' : 'לפי משקל';
     if (product.bundlePromotion) return 'במבצע אישי';
@@ -1071,6 +1099,7 @@ function App() {
                       </div>
                       <div className="deal-row-actions">
                         <button type="button" disabled={productBusy || isShabbatClosed} onClick={() => openEditProduct(product)}>עריכה במלאי</button>
+                        <button type="button" className="danger-btn" disabled={productBusy || isShabbatClosed} onClick={() => cancelProductOffer(product)}>ביטול מבצע</button>
                       </div>
                     </div>
                   );

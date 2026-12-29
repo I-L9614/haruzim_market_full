@@ -567,7 +567,7 @@ function renderProductDeals() {
           <p>במקום <bdi>${amount(offer.regular)}</bdi> ל־${bundleNumber(offer.quantity)} ${offer.weight ? 'ק״ג' : 'יח׳'}</p>
           <p class="deal-saving">חוסך ללקוח <bdi>${amount(offer.saving)}</bdi></p></div>
       </div>
-      <div class="deal-actions"><button type="button" class="icon-btn" data-product-deal-edit aria-label="עריכת המבצע של ${esc(product.name)} במלאי">עריכה במלאי</button></div>
+      <div class="deal-actions"><button type="button" class="icon-btn" data-product-deal-edit aria-label="עריכת המבצע של ${esc(product.name)} במלאי">עריכה במלאי</button><button type="button" class="icon-btn danger-text" data-product-deal-cancel aria-label="ביטול המבצע של ${esc(product.name)}">ביטול מבצע</button></div>
     </article>`;
   }).join('');
   syncWriteState();
@@ -850,14 +850,25 @@ $('dealSave').addEventListener('click', async () => {
   }
 });
 
-$('productDealsList').addEventListener('click', event => {
-  const button = event.target.closest('[data-product-deal-edit]');
-  if (!button) return;
-  const id = button.closest('[data-product-deal]')?.dataset.productDeal;
+$('productDealsList').addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  const id = button?.closest('[data-product-deal]')?.dataset.productDeal;
   const product = products.find(item => idOf(item) === id);
-  if (!product) return;
-  selectPane('inventory');
-  openEdit(product);
+  if (!product || productBusy) return;
+  if (button.hasAttribute('data-product-deal-edit')) { selectPane('inventory'); openEdit(product); return; }
+  if (!button.hasAttribute('data-product-deal-cancel')) return;
+  if (shabbatClosed) return;
+  const offer = productBundle(product);
+  if (!offer || !window.confirm(`לבטל את המבצע של "${product.name}" (${bundleLabel(offer)})? המוצר, המחיר והמלאי לא ישתנו.`)) return;
+  const version = accountVersion;
+  productBusy = true; syncWriteState();
+  try {
+    const data = await api('/admin/products/' + encodeURIComponent(idOf(product)), { method: 'PUT', body: { ...payloadFor(product), bundlePromotion: null } });
+    if (version !== accountVersion) return;
+    if (data.product) replaceProduct(data.product);
+    reportNotice('dealsNotice', `המבצע של "${product.name}" בוטל. המוצר והמחיר נשארו ללא שינוי.`);
+  } catch (error) { if (version === accountVersion) reportNotice('dealsNotice', error.message, true); }
+  finally { if (version === accountVersion) { productBusy = false; syncWriteState(); } }
 });
 
 $('dealsList').addEventListener('click', async event => {
