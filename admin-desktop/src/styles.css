@@ -556,6 +556,9 @@ button { cursor: pointer; }
 
 /* ---------- mixed-product deals ---------- */
 .deals-panel .deals-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.deals-subtitle { margin: 22px 0 0; font-size: .98rem; display: flex; align-items: baseline; gap: 8px; }
+.deals-subtitle span { color: var(--muted); font-size: .8rem; font-weight: 700; }
+.deals-panel .deals-subtitle + .manager-description { margin: 6px 0 12px; }
 .deals-list { display: grid; gap: 10px; }
 .deal-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border: 1px solid rgba(148,163,184,.1); border-radius: 12px; background: rgba(148,163,184,.045); flex-wrap: wrap; }
 .deal-row.inactive { opacity: .62; }

@@ -97,7 +97,7 @@ jobs:
       - name: Run the packaged Windows smoke (upgrade compat + full update cycle)
         shell: pwsh
         env:
-          HARUZIM_SETUP_EXE: admin-desktop\release\inst-stage\Haruzim-Admin-Setup-1.0.12.exe
+          HARUZIM_SETUP_EXE: admin-desktop\release\inst-stage\Haruzim-Admin-Setup-1.0.13.exe
           HARUZIM_UPDATE_FEED_URL: https://api.github.com/repos/I-L9614/haruzim_market_full/releases/tags/admin-desktop-v9.9.9
           # The smoke targets a prerelease; production installs never set this.
           HARUZIM_UPDATE_INCLUDE_PRERELEASE: '1'
@@ -121,7 +121,7 @@ jobs:
         with:
           name: haruzim-windows-installer
           path: |
-            admin-desktop/release/inst-stage/Haruzim-Admin-Setup-1.0.12.exe
+            admin-desktop/release/inst-stage/Haruzim-Admin-Setup-1.0.13.exe
             smoke-shots/*.png
             smoke-shots/*.log
           retention-days: 14

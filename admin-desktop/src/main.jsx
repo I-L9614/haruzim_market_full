@@ -1,5 +1,6 @@
 import { offerLabel, validateBundle } from '../../shared/bundle-pricing.mjs';
 import { dealLabel } from '../../shared/deal-pricing.mjs';
+import { effectiveBundle } from '../../shared/bundle-pricing.mjs';
 import React, { useEffect, useMemo, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { connectRealtime } from './realtime-client';
@@ -718,6 +719,11 @@ function App() {
   const scrollToSection = (id) => { setActiveSection(id); setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); };
 
   const dealProductId = (value) => String(value?.id || value?._id || value || '');
+  const productOffers = products
+    .filter((product) => product.active !== false)
+    .map((product) => ({ product, offer: effectiveBundle(product) }))
+    .filter((row) => row.offer);
+  const offerLabelText = (offer) => `${Number(offer.quantity)} ${offer.unitType === 'weight' ? 'ק״ג' : 'יח׳'} ב־${Number(offer.price).toFixed(2)} ₪`;
   const dealBlockReason = (product, selfId, unitType = 'units') => {
     if ((product.unitType || 'units') !== unitType) return unitType === 'weight' ? 'לפי יחידות' : 'לפי משקל';
     if (product.bundlePromotion) return 'במבצע אישי';
@@ -1043,9 +1049,34 @@ function App() {
 
             <section className="panel-box deals-panel" id="deals">
               <div className="panel-header deals-heading">
-                <div><p className="eyebrow">תמחור ומכירות</p><h2>מבצעים משולבים</h2></div>
+                <div><p className="eyebrow">תמחור ומכירות</p><h2>מבצעים</h2></div>
                 <button className="primary-btn" type="button" disabled={isShabbatClosed} onClick={() => openDealEditor(null)}>＋ מבצע חדש</button>
               </div>
+              <h3 className="deals-subtitle">מבצעי כמות על מוצר <span>{productOffers.length} פעילים</span></h3>
+              <p className="manager-description">מוגדרים בתוך המוצר עצמו, במלאי. הנה כולם במקום אחד.</p>
+              <div className="deals-list">
+                {productOffers.map(({ product, offer }) => {
+                  const quantity = Number(offer.quantity);
+                  const regular = Math.round(Number(product.price) * quantity * 100) / 100;
+                  const saving = Math.round((regular - Number(offer.price)) * 100) / 100;
+                  return (
+                    <div className="deal-row" key={'offer-' + String(product._id)}>
+                      <div className="deal-row-main">
+                        <span className="deal-tag">{offerLabelText(offer)}</span>
+                        <div>
+                          <strong>{product.name}</strong>
+                          <small>במקום {regular.toFixed(2)} ₪ · חוסך ללקוח {saving.toFixed(2)} ₪</small>
+                        </div>
+                      </div>
+                      <div className="deal-row-actions">
+                        <button type="button" disabled={productBusy || isShabbatClosed} onClick={() => openEditProduct(product)}>עריכה במלאי</button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {!productOffers.length && <p className="empty-orders">אין מבצעי כמות פעילים.</p>}
+              </div>
+              <h3 className="deals-subtitle">מבצעים משולבים <span>{deals.length}</span></h3>
               <p className="manager-description">מבצע אחד על כמה מוצרים ביחד, למשל 3 ב־10 ₪ על רטבים. המחיר יורד על היחידות הזולות, מוצר נמצא במבצע אחד בלבד, ומבצע שלא חוסך כסף לא נשמר.</p>
               {dealNotice && <p className="manager-notice" role="status">{dealNotice}</p>}
               {dealError && <p className="error-banner" role="alert">{dealError}</p>}
