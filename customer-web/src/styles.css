@@ -1310,8 +1310,12 @@ input, textarea, select { font-size: 1rem; }
    ============================================================================ */
 .auth-modal { min-width: 0; }
 .auth-modal > * { max-width: 100%; }
-.google-auth-button { max-width: 100%; }
-.google-auth-button iframe { max-width: 100%; }
+/* Google draws its button in an iframe 20px wider than the button itself, and
+   the iframe has to keep that width: clamping it to the wrapper cuts the
+   button at its edges. The width itself is measured to the screen in
+   CustomerAuthModal.jsx. The strip reserves the button's real height so the
+   button never sits on top of the guest link. */
+.google-auth-button { max-width: 100%; min-height: 46px; align-items: center; }
 
 @media (max-width: 700px) {
   .auth-backdrop { padding: 10px; overflow-x: hidden; place-items: safe center; }
@@ -1338,7 +1342,6 @@ input, textarea, select { font-size: 1rem; }
   .auth-form .primary-btn.full { min-height: 40px; }
   .auth-error { padding: 8px 10px; font-size: .78rem; }
   .auth-divider { margin: 9px 0; font-size: .78rem; }
-  .google-auth-button { min-height: 38px; }
   .guest-continue { margin-top: 7px; font-size: .84rem; }
 }
 
