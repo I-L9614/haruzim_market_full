@@ -651,10 +651,50 @@ textarea { resize: vertical; }
 
 .modal-card {
   width: min(500px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
   background: white;
   border-radius: 22px;
   padding: 22px;
   box-shadow: var(--shadow);
+}
+
+/* Product photo at the top of the product popup (2026-12-29). The photo sits
+   on a backdrop that matches the studio background of the product shots and
+   fades into the white card, and the photo itself is feathered at its edges, so
+   it reads as part of the card instead of a rectangle pasted on it. */
+.modal-media {
+  position: relative;
+  margin: -22px -22px 14px;
+  height: 190px;
+  border-radius: 22px 22px 0 0;
+  background: linear-gradient(180deg, #f7f6f4 0%, #f5f4f2 70%, #ffffff 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--brand-deep);
+  font-size: 2.4rem;
+  font-weight: 800;
+}
+.modal-media-initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+}
+.modal-media.no-image .modal-media-initials { opacity: 1; }
+.modal-media img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+  mask-composite: intersect;
 }
 
 .shabbat-screen {
@@ -937,6 +977,8 @@ textarea { resize: vertical; }
   .product-card .qty-stepper .qty-value { min-width: 0; flex: 1; font-size: .82rem; }
   .product-card .qty-stepper .qty-unit { font-size: .62rem; }
   .product-card .add-btn { width: 100%; min-height: 42px; padding: 0 6px; font-size: .82rem; border-radius: 9px; }
+  .modal-card { padding: 18px; }
+  .modal-media { margin: -18px -18px 12px; height: 148px; border-radius: 20px 20px 0 0; }
 }
 
 /* Footer sits above mobile cart shortcut and retains native text sizing. */
@@ -1006,7 +1048,7 @@ textarea { resize: vertical; }
 .auth-modal:focus-visible { outline: 3px solid var(--brand-deep); outline-offset: 4px; }
 
 .modal-card { position: relative; }
-.modal-card h3 { padding-inline-start: 46px; }
+.modal-card h3 { padding-inline-start: 0; }
 .modal-close {
   position: absolute;
   inset-block-start: 12px;
@@ -1018,7 +1060,8 @@ textarea { resize: vertical; }
   border: 0;
   border-radius: 10px;
   color: var(--muted-strong);
-  background: var(--surface-alt);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(16, 39, 24, 0.18);
 }
 .modal-close:hover { background: #e6efe2; }
 

@@ -25,13 +25,27 @@ export default function ProductDetailsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="product-dialog-title"
-        aria-describedby="product-dialog-desc"
+        aria-describedby={product.description ? 'product-dialog-desc' : undefined}
         tabIndex={-1}
         ref={dialogRef}
       >
+        <div className={product.imageUrl ? 'modal-media' : 'modal-media no-image'}>
+          <span className="modal-media-initials" aria-hidden="true">{product.name?.slice(0, 2) || 'מ'}</span>
+          {product.imageUrl && (
+            <img
+              src={product.imageUrl}
+              alt=""
+              onError={(event) => {
+                event.currentTarget.style.display = 'none';
+                event.currentTarget.parentElement.classList.add('no-image');
+              }}
+            />
+          )}
+          {product.promotion?.price != null && <span className="promo img-promo">מבצע</span>}
+        </div>
         <button type="button" className="modal-close" aria-label="סגירת פרטי המוצר" onClick={onClose}><X size={19} aria-hidden="true" /></button>
         <h3 id="product-dialog-title">{product.name}</h3>
-        <p id="product-dialog-desc">{product.description}</p>
+        {product.description && <p id="product-dialog-desc">{product.description}</p>}
         <div className="modal-meta">
           <span>{Number(product.promotion?.price ?? product.price).toFixed(2)}₪ {isWeightProduct ? 'לק״ג' : 'ליחידה'}</span>
           <span>{product.active === false ? 'חסר במלאי' : 'זמין להזמנה'}</span>
