@@ -1,7 +1,7 @@
 import { offerLabel, validOrderQuantity, PRICE_REVIEW_MESSAGE } from '../../shared/bundle-pricing.mjs';
 import { priceCartWithDeals, dealForProduct } from '../../shared/deal-pricing.mjs';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { Phone, ShoppingCart, RefreshCw, UserRound, LogOut, Sparkles, WifiOff, MapPin, Truck } from 'lucide-react';
+import { Phone, ShoppingCart, RefreshCw, UserRound, LogOut, Sparkles, WifiOff, MapPin, Truck, Info } from 'lucide-react';
 import Catalog from './Catalog';
 import Cart from './Cart';
 import Checkout from './Checkout';
@@ -518,6 +518,16 @@ function App() {
         </div>
       </header>
       <main id="main-content" tabIndex={-1}>
+      <section className="setup-notice" role="note" aria-labelledby="setup-notice-title">
+        <div className="setup-notice-main">
+          <span className="setup-notice-icon" aria-hidden="true"><Info size={22} /></span>
+          <div className="setup-notice-body">
+            <h2 className="setup-notice-title" id="setup-notice-title">האתר בהקמה</h2>
+            <p className="setup-notice-text">אנחנו עדיין בונים את האתר, והקטלוג כאן אינו מלא: בחנות יש עוד מוצרים. לא מצאתם מוצר? התקשרו לחנות, נאתר אותו עבורכם ונשלים את ההזמנה.</p>
+          </div>
+        </div>
+        <a className="setup-notice-call" href="tel:+972545522697"><Phone size={17} aria-hidden="true" /> התקשרו לחנות · 054-5522697</a>
+      </section>
       <p className="delivery-notice" role="note"><Truck size={15} aria-hidden="true" /> משלוחים באזורים הקרובים לחנות: בהזמנה מ־300 ש״ח המשלוח חינם. בהזמנה נמוכה מ־300 ש״ח דמי המשלוח הם 30 ש״ח.</p>
       {isShabbatBlocked && <div className="shabbat-purchase-banner" role="status">שבת שלום — האתר סגור לרכישה כעת. אפשר לעיין במוצרים; הזמנות יחודשו במוצאי שבת.</div>}
 
